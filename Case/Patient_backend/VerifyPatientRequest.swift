@@ -1,3 +1,11 @@
+//
+//  VerifyPatientRequest.swift
+//  Case
+//
+//  Created by SAIL L1 on 11/03/26.
+//
+
+
 import Foundation
 
 struct VerifyPatientRequest: Codable {

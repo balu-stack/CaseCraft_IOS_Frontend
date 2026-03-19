@@ -3,6 +3,7 @@ import SwiftUI
 struct ResetPasswordView: View {
 
     let email: String
+    let otp: String                // ✅ must come from previous OTP screen
     @Binding var path: NavigationPath
 
     @State private var newPassword = ""
@@ -40,7 +41,6 @@ struct ResetPasswordView: View {
                 VStack(spacing: 12) {
 
                     passwordRow(title: "New Password", text: $newPassword, show: $showNew)
-
                     passwordRow(title: "Confirm Password", text: $confirmPassword, show: $showConfirm)
 
                     Button {
@@ -79,9 +79,9 @@ struct ResetPasswordView: View {
         .navigationBarTitleDisplayMode(.inline)
         .alert("CaseCraft", isPresented: $showAlert) {
             Button("OK") {
-                // ✅ Ensure it happens on main thread
+                // ✅ pop back to login root
                 DispatchQueue.main.async {
-                    path = NavigationPath()   // ✅ Pop to DoctorLogin root
+                    path = NavigationPath()
                 }
             }
         } message: {
@@ -99,11 +99,29 @@ struct ResetPasswordView: View {
         guard canSave else { return }
         isSaving = true
 
-        // TODO: call backend API here
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-            isSaving = false
-            alertMsg = "Password updated successfully."
-            showAlert = true
+        let newPass = newPassword.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        Task {
+            do {
+                let res = try await DoctorForgotAPI.shared.resetPassword(
+                    email: email,
+                    otp: otp,
+                    newPassword: newPass
+                )
+
+                await MainActor.run {
+                    isSaving = false
+                    alertMsg = res.message
+                    showAlert = true
+                }
+
+            } catch {
+                await MainActor.run {
+                    isSaving = false
+                    alertMsg = "Server error: \(error.localizedDescription)"
+                    showAlert = true
+                }
+            }
         }
     }
 

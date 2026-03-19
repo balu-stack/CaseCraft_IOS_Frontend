@@ -1,3 +1,11 @@
+//
+//  DoctorCasesResponse.swift
+//  Case
+//
+//  Created by SAIL L1 on 12/03/26.
+//
+
+
 import Foundation
 
 struct DoctorCasesResponse: Codable {

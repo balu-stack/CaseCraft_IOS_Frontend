@@ -1,24 +1,20 @@
-//
-//  ClinicCasesAPI.swift
-//  Case
-//
-//  Created by SAIL L1 on 18/03/26.
-//
-
-
 import Foundation
 
 final class ClinicCasesAPI {
+
     static let shared = ClinicCasesAPI()
     private init() {}
 
     private let baseURL = "http://127.0.0.1:8000"
 
+    // MARK: - Fetch Cases (Clinic)
+
     func fetchCases(clinicId: String) async throws -> [ClinicCaseItem] {
+
         let cid = clinicId.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard let encodedId = cid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-              let url = URL(string: "\(baseURL)/clinic/cases/\(encodedId)") else {
+              let url = URL(string: "\(baseURL)/cases/clinic/\(encodedId)") else {
             throw URLError(.badURL)
         }
 
@@ -46,11 +42,14 @@ final class ClinicCasesAPI {
         return decoded.cases ?? []
     }
 
+    // MARK: - Delete Case
+
     func deleteCase(caseId: String) async throws -> SimpleClinicResponse {
+
         let cid = caseId.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard let encodedId = cid.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-              let url = URL(string: "\(baseURL)/clinic/case/\(encodedId)") else {
+              let url = URL(string: "\(baseURL)/cases/\(encodedId)") else {
             throw URLError(.badURL)
         }
 

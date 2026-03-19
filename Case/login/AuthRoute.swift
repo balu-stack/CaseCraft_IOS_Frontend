@@ -10,5 +10,5 @@ import Foundation
 
 enum AuthRoute: Hashable {
     case forgotPassword
-    case resetPassword(email: String)
+    case resetPassword(email: String, otp: String)
 }

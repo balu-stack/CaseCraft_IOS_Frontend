@@ -1,3 +1,11 @@
+//
+//  Doctor.swift
+//  Case
+//
+//  Created by SAIL L1 on 04/03/26.
+//
+
+
 import Foundation
 
 struct Doctor: Identifiable, Codable, Hashable {
@@ -41,5 +49,14 @@ struct Doctor: Identifiable, Codable, Hashable {
         phone = (try? c.decode(String.self, forKey: .phone)) ?? ""
         specialization = (try? c.decode(String.self, forKey: .specialization)) ?? ""
         active = (try? c.decode(Bool.self, forKey: .active)) ?? true
+    }
+}
+struct DoctorsListResponse: Codable {
+    let status: String
+    let message: String?
+    let doctors: [Doctor]?
+
+    enum CodingKeys: String, CodingKey {
+        case status, message, doctors
     }
 }

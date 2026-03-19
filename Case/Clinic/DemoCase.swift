@@ -1,48 +1,92 @@
-//
-//  DemoCase.swift
-//  Case
-//
-//  Created by SAIL L1 on 25/02/26.
-//
-
-
-// =======================================================
-// 6) ClinicCasesView.swift  (View + Delete Cases)
-// =======================================================
-
 import SwiftUI
 
-struct DemoCase: Identifiable, Hashable {
+struct ClinicCaseItem: Identifiable, Hashable, Codable {
     let id: String
+    let caseId: String
     let patientId: String
     let doctorId: String
     let status: String
     let updatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case caseId = "case_id"
+        case patientId = "patient_id"
+        case doctorId = "doctor_id"
+        case status
+        case updatedAt = "updated_at"
+    }
+
+    init(caseId: String, patientId: String, doctorId: String, status: String, updatedAt: String) {
+        self.id = caseId
+        self.caseId = caseId
+        self.patientId = patientId
+        self.doctorId = doctorId
+        self.status = status
+        self.updatedAt = updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+
+        let caseId = try c.decode(String.self, forKey: .caseId)
+        let patientId = (try? c.decode(String.self, forKey: .patientId)) ?? ""
+        let doctorId = (try? c.decode(String.self, forKey: .doctorId)) ?? ""
+        let status = (try? c.decode(String.self, forKey: .status)) ?? ""
+        let updatedAt = (try? c.decode(String.self, forKey: .updatedAt)) ?? ""
+
+        self.init(
+            caseId: caseId,
+            patientId: patientId,
+            doctorId: doctorId,
+            status: status,
+            updatedAt: updatedAt
+        )
+    }
+}
+
+struct ClinicCasesListResponse: Codable {
+    let status: String
+    let message: String?
+    let cases: [ClinicCaseItem]?
+}
+
+struct SimpleClinicResponse: Codable {
+    let status: String
+    let message: String
 }
 
 struct ClinicCasesView: View {
 
     @State private var searchText = ""
     @State private var selectedStatus: String = "All"
-    private let statuses = ["All", "Completed", "Draft", "In Progress"]
+    private let statuses = ["All", "Completed", "Draft", "In Progress", "Pending"]
 
-    @State private var cases: [DemoCase] = [
-        .init(id: "CASE-1001", patientId: "P-10021", doctorId: "D-010", status: "Draft", updatedAt: "Today"),
-        .init(id: "CASE-1002", patientId: "P-10022", doctorId: "D-011", status: "Completed", updatedAt: "Yesterday"),
-        .init(id: "CASE-1003", patientId: "P-10023", doctorId: "D-012", status: "In Progress", updatedAt: "2 days ago")
-    ]
+    @State private var cases: [ClinicCaseItem] = []
+    @State private var isLoading = false
 
     @State private var showDeleteConfirm = false
-    @State private var pendingDelete: DemoCase? = nil
+    @State private var pendingDelete: ClinicCaseItem? = nil
 
-    private var filtered: [DemoCase] {
+    @State private var showAlert = false
+    @State private var alertMsg = ""
+
+    private var clinicId: String {
+        ClinicSession.shared.clinicId
+    }
+
+    private var filtered: [ClinicCaseItem] {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
         return cases.filter { c in
-            let matchStatus = (selectedStatus == "All" || c.status == selectedStatus)
-            let matchSearch = q.isEmpty ||
-                c.id.lowercased().contains(q) ||
+            let normalizedStatus = displayStatus(c.status)
+            let matchStatus = selectedStatus == "All" || normalizedStatus == selectedStatus
+
+            let matchSearch =
+                q.isEmpty ||
+                c.caseId.lowercased().contains(q) ||
                 c.patientId.lowercased().contains(q) ||
                 c.doctorId.lowercased().contains(q)
+
             return matchStatus && matchSearch
         }
     }
@@ -57,15 +101,33 @@ struct ClinicCasesView: View {
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 12) {
-                        if filtered.isEmpty {
+
+                        if isLoading {
+                            ClinicGlassCard {
+                                VStack(spacing: 10) {
+                                    ProgressView()
+                                        .tint(.white)
+
+                                    Text("Loading cases...")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.white.opacity(0.8))
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
+                            .padding(.horizontal)
+                            .padding(.top, 8)
+
+                        } else if filtered.isEmpty {
                             ClinicGlassCard {
                                 VStack(spacing: 8) {
                                     Image(systemName: "doc.text.magnifyingglass")
                                         .font(.system(size: 36))
                                         .foregroundStyle(.white.opacity(0.75))
+
                                     Text("No cases found")
                                         .font(.headline)
                                         .foregroundStyle(.white)
+
                                     Text("Try changing filters or search.")
                                         .font(.footnote)
                                         .foregroundStyle(.white.opacity(0.75))
@@ -74,6 +136,7 @@ struct ClinicCasesView: View {
                             }
                             .padding(.horizontal)
                             .padding(.top, 8)
+
                         } else {
                             ForEach(filtered) { c in
                                 NavigationLink {
@@ -99,6 +162,9 @@ struct ClinicCasesView: View {
                     .padding(.top, 6)
                     .padding(.bottom, 26)
                 }
+                .refreshable {
+                    await loadCases()
+                }
             }
             .padding(.top, 10)
         }
@@ -107,13 +173,25 @@ struct ClinicCasesView: View {
         .confirmationDialog("Delete case?", isPresented: $showDeleteConfirm) {
             Button("Delete", role: .destructive) {
                 if let del = pendingDelete {
-                    cases.removeAll { $0.id == del.id }
+                    deleteCase(del)
                 }
+            }
+            Button("Cancel", role: .cancel) {
                 pendingDelete = nil
             }
-            Button("Cancel", role: .cancel) { pendingDelete = nil }
         } message: {
             Text("This will remove the case documentation permanently.")
+        }
+        .alert("CaseCraft", isPresented: $showAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(alertMsg)
+        }
+        .task {
+            await loadCases()
+        }
+        .onAppear {
+            Task { await loadCases() }
         }
     }
 
@@ -163,7 +241,7 @@ struct ClinicCasesView: View {
         }
     }
 
-    private func caseCard(_ c: DemoCase) -> some View {
+    private func caseCard(_ c: ClinicCaseItem) -> some View {
         ClinicGlassCard {
             HStack(spacing: 12) {
                 Image(systemName: "doc.text.fill")
@@ -173,10 +251,14 @@ struct ClinicCasesView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(c.id).font(.headline).foregroundStyle(.white)
+                    Text(c.caseId)
+                        .font(.headline)
+                        .foregroundStyle(.white)
+
                     Text("Patient: \(c.patientId)  •  Doctor: \(c.doctorId)")
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.75))
+
                     Text("Updated: \(c.updatedAt)")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.7))
@@ -184,13 +266,85 @@ struct ClinicCasesView: View {
 
                 Spacer()
 
-                Text(c.status)
+                Text(displayStatus(c.status))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(.white.opacity(0.18))
                     .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+        }
+    }
+
+    private func displayStatus(_ raw: String) -> String {
+        switch raw.lowercased() {
+        case "completed":
+            return "Completed"
+        case "draft":
+            return "Draft"
+        case "in_progress":
+            return "In Progress"
+        case "pending":
+            return "Pending"
+        default:
+            return raw.isEmpty ? "Pending" : raw.capitalized
+        }
+    }
+
+    @MainActor
+    private func showError(_ msg: String) {
+        alertMsg = msg
+        showAlert = true
+    }
+
+    private func loadCases() async {
+        let cid = clinicId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cid.isEmpty else {
+            await MainActor.run {
+                showError("Clinic ID missing. Please login again.")
+            }
+            return
+        }
+
+        await MainActor.run {
+            isLoading = true
+        }
+
+        do {
+            let list = try await ClinicCasesAPI.shared.fetchCases(clinicId: cid)
+            await MainActor.run {
+                cases = list
+                isLoading = false
+            }
+        } catch {
+            await MainActor.run {
+                isLoading = false
+                showError("Failed to load cases: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func deleteCase(_ item: ClinicCaseItem) {
+        Task {
+            do {
+                let res = try await ClinicCasesAPI.shared.deleteCase(caseId: item.caseId)
+
+                await MainActor.run {
+                    if res.status.lowercased() == "success" {
+                        cases.removeAll { $0.caseId == item.caseId }
+                    } else {
+                        alertMsg = res.message
+                        showAlert = true
+                    }
+                    pendingDelete = nil
+                }
+            } catch {
+                await MainActor.run {
+                    alertMsg = "Failed to delete case: \(error.localizedDescription)"
+                    showAlert = true
+                    pendingDelete = nil
+                }
             }
         }
     }

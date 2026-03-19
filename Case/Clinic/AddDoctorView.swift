@@ -1,24 +1,22 @@
-//
-//  AddDoctorView.swift
-//  Case
-//
-//  Created by SAIL L1 on 23/02/26.
-//
-
-
 import SwiftUI
+import Foundation
 
 struct AddDoctorView: View {
+
+    // ✅ You must pass clinicId from clinic dashboard when opening this page
+    let clinicId: String
 
     // MARK: - Input Fields
     @State private var doctorName = ""
     @State private var doctorPhone = ""
-    @State private var specialization = ""
     @State private var email = ""
+    @State private var specialization = ""
 
-    // MARK: - Generated Credentials
+    // MARK: - Generated Credentials (from backend)
     @State private var generatedDoctorId: String? = nil
     @State private var generatedPassword: String? = nil
+
+    @State private var isSubmitting = false
 
     @State private var showAlert = false
     @State private var alertMsg = ""
@@ -28,7 +26,6 @@ struct AddDoctorView: View {
             VStack(spacing: 18) {
 
                 header
-
                 formCard
 
                 if let did = generatedDoctorId,
@@ -78,10 +75,14 @@ struct AddDoctorView: View {
             inputField(title: "Email Address", text: $email, keyboard: .emailAddress)
             inputField(title: "Specialization", text: $specialization)
 
-            Button(action: generateDoctorCredentials) {
-                HStack {
-                    Image(systemName: "person.badge.key.fill")
-                    Text("Generate Doctor ID")
+            Button(action: submitToBackend) {
+                HStack(spacing: 10) {
+                    if isSubmitting {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "person.badge.key.fill")
+                    }
+                    Text(isSubmitting ? "Generating..." : "Generate Doctor ID")
                         .fontWeight(.semibold)
                 }
                 .frame(maxWidth: .infinity)
@@ -91,8 +92,8 @@ struct AddDoctorView: View {
                         .stroke(.primary.opacity(0.3), lineWidth: 1)
                 )
             }
-            .disabled(!isValid)
-            .opacity(isValid ? 1 : 0.5)
+            .disabled(!isValid || isSubmitting)
+            .opacity((isValid && !isSubmitting) ? 1 : 0.5)
         }
         .padding()
         .overlay(
@@ -120,8 +121,7 @@ struct AddDoctorView: View {
             credentialRow(title: "Password", value: password)
 
             Button {
-                UIPasteboard.general.string =
-                "Doctor ID: \(doctorId)\nPassword: \(password)"
+                UIPasteboard.general.string = "Doctor ID: \(doctorId)\nPassword: \(password)"
                 alertMsg = "Credentials Copied"
                 showAlert = true
             } label: {
@@ -148,7 +148,7 @@ struct AddDoctorView: View {
         .transition(.opacity.combined(with: .move(edge: .bottom)))
     }
 
-    // MARK: - Helpers
+    // MARK: - Helpers UI
 
     private func inputField(title: String,
                             text: Binding<String>,
@@ -172,47 +172,76 @@ struct AddDoctorView: View {
 
     private func credentialRow(title: String, value: String) -> some View {
         HStack {
-            Text(title)
-                .foregroundStyle(.secondary)
+            Text(title).foregroundStyle(.secondary)
             Spacer()
-            Text(value)
-                .fontWeight(.semibold)
+            Text(value).fontWeight(.semibold)
         }
     }
 
+    // MARK: - Validation
     private var isValid: Bool {
-        doctorName.count > 2 &&
-        doctorPhone.count >= 10 &&
-        email.contains("@") &&
-        specialization.count > 2
+        doctorName.trimmed.count > 2 &&
+        doctorPhoneDigits.count >= 10 &&
+        email.trimmed.contains("@") &&
+        specialization.trimmed.count > 2
     }
 
-    // MARK: - Generation Logic
-    private func generateDoctorCredentials() {
-
-        let digits = doctorPhone.filter { $0.isNumber }
-        let last4 = String(digits.suffix(4))
-        let timePart = String(Int(Date().timeIntervalSince1970) % 100000)
-
-        generatedDoctorId = "D-\(last4)-\(timePart)"
-        generatedPassword = randomPassword(length: 10)
-
-        alertMsg = "Doctor Registered Successfully"
-        showAlert = true
+    private var doctorPhoneDigits: String {
+        doctorPhone.filter { $0.isNumber }
     }
 
-    private func randomPassword(length: Int) -> String {
-        let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789@#")
-        var result = ""
-        for _ in 0..<length {
-            result.append(chars.randomElement()!)
+    // MARK: - Backend Submit
+    private func submitToBackend() {
+        guard isValid else { return }
+
+        isSubmitting = true
+        generatedDoctorId = nil
+        generatedPassword = nil
+
+        let req = AddDoctorRequest(
+            clinic_id: clinicId,
+            doctor_name: doctorName.trimmed,
+            doctor_email: email.trimmed.lowercased(),
+            doctor_phone: doctorPhoneDigits,
+            specialization: specialization.trimmed
+        )
+
+        Task {
+            do {
+                let res = try await ClinicDoctorAPI.shared.addDoctor(req: req)
+
+                await MainActor.run {
+                    isSubmitting = false
+
+                    if res.status.lowercased() == "success" {
+                        generatedDoctorId = res.doctor_id
+                        generatedPassword = res.password
+                        alertMsg = res.message
+                    } else {
+                        alertMsg = res.message.isEmpty ? "Doctor already exists" : res.message
+                    }
+
+                    showAlert = true
+                }
+
+            } catch {
+                await MainActor.run {
+                    isSubmitting = false
+                    alertMsg = "Server error: \(error.localizedDescription)"
+                    showAlert = true
+                }
+            }
         }
-        return result
     }
+}
+
+private extension String {
+    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
 #Preview {
     NavigationStack {
-        AddDoctorView()
+        AddDoctorView(clinicId: "CABC9087A4F8")
     }
 }
+

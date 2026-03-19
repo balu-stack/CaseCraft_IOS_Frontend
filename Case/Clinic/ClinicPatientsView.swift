@@ -1,28 +1,19 @@
-//
-//  ClinicPatientsView.swift
-//  Case
-//
-//  Created by SAIL L1 on 25/02/26.
-//
-
-
-// =======================================================
-// 4) ClinicPatientsView.swift  (Patients Tab)
-// =======================================================
-
 import SwiftUI
 
 struct ClinicPatientsView: View {
 
-    // Demo patient list (replace with API later)
     @State private var searchText = ""
-    @State private var patients: [DemoPatient] = [
-        .init(id: "P-10021", name: "Arun Kumar", phone: "9876543210"),
-        .init(id: "P-10022", name: "Meena", phone: "9123456780"),
-        .init(id: "P-10023", name: "Rahul", phone: "9988776655")
-    ]
+    @State private var isLoading = false
+    @State private var patients: [ClinicPatient] = []
 
-    var filtered: [DemoPatient] {
+    @State private var showAlert = false
+    @State private var alertMsg = ""
+
+    private var clinicId: String {
+        ClinicSession.shared.clinicId
+    }
+
+    private var filtered: [ClinicPatient] {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return patients }
         return patients.filter {
@@ -56,12 +47,20 @@ struct ClinicPatientsView: View {
 
                         ClinicGlassCard {
                             VStack(alignment: .leading, spacing: 10) {
-                                Text("Patients")
-                                    .font(.headline)
-                                    .foregroundStyle(.white)
+                                HStack {
+                                    Text("Patients")
+                                        .font(.headline)
+                                        .foregroundStyle(.white)
+
+                                    Spacer()
+
+                                    if isLoading {
+                                        ProgressView().tint(.white)
+                                    }
+                                }
 
                                 if filtered.isEmpty {
-                                    Text("No patients found.")
+                                    Text(isLoading ? "Loading..." : "No patients found.")
                                         .foregroundStyle(.white.opacity(0.75))
                                         .font(.footnote)
                                 } else {
@@ -87,11 +86,22 @@ struct ClinicPatientsView: View {
                     .padding(.top, 6)
                     .padding(.bottom, 26)
                 }
+                .refreshable {
+                    await loadPatients()
+                }
             }
             .padding(.top, 10)
         }
         .navigationTitle("Patients")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            await loadPatients()
+        }
+        .alert("CaseCraft", isPresented: $showAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(alertMsg)
+        }
     }
 
     private var searchBar: some View {
@@ -121,7 +131,7 @@ struct ClinicPatientsView: View {
         .padding(.horizontal)
     }
 
-    private func patientRow(_ p: DemoPatient) -> some View {
+    private func patientRow(_ p: ClinicPatient) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "person.fill")
                 .foregroundStyle(.white)
@@ -130,32 +140,72 @@ struct ClinicPatientsView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(p.name).font(.headline).foregroundStyle(.white)
+                Text(p.name)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+
                 Text("ID: \(p.id)  •  \(p.phone)")
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.75))
+
+                if !p.city.isEmpty || !p.state.isEmpty {
+                    Text("\(p.city)\(p.city.isEmpty || p.state.isEmpty ? "" : ", ")\(p.state)")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.65))
+                }
             }
+
             Spacer()
+
             Image(systemName: "chevron.right")
                 .foregroundStyle(.white.opacity(0.6))
         }
         .padding(.vertical, 8)
     }
-}
 
-struct DemoPatient: Identifiable, Hashable {
-    let id: String
-    let name: String
-    let phone: String
+    @MainActor
+    private func showMsg(_ text: String) {
+        alertMsg = text
+        showAlert = true
+    }
+
+    private func loadPatients() async {
+        let cid = clinicId.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !cid.isEmpty else {
+            await MainActor.run {
+                showMsg("Clinic ID missing. Please login again.")
+            }
+            return
+        }
+
+        await MainActor.run { isLoading = true }
+
+        do {
+            let list = try await PatientAPI.shared.fetchPatients(clinicId: cid)
+            await MainActor.run {
+                patients = list
+                isLoading = false
+            }
+        } catch {
+            await MainActor.run {
+                isLoading = false
+                showMsg("Failed to load patients: \(error.localizedDescription)")
+            }
+        }
+    }
 }
 
 struct ClinicPatientDetailView: View {
-    let patient: DemoPatient
+    let patient: ClinicPatient
     @State private var showDelete = false
+    @State private var showAlert = false
+    @State private var alertMsg = ""
 
     var body: some View {
         ZStack {
             CaseCraftBackground()
+
             VStack(spacing: 14) {
                 ClinicGlassCard {
                     VStack(alignment: .leading, spacing: 8) {
@@ -169,8 +219,20 @@ struct ClinicPatientDetailView: View {
                         Text("Phone: \(patient.phone)")
                             .foregroundStyle(.white.opacity(0.75))
 
+                        if !patient.city.isEmpty {
+                            Text("City: \(patient.city)")
+                                .foregroundStyle(.white.opacity(0.75))
+                        }
+
+                        if !patient.state.isEmpty {
+                            Text("State: \(patient.state)")
+                                .foregroundStyle(.white.opacity(0.75))
+                        }
+
                         Button {
                             UIPasteboard.general.string = patient.id
+                            alertMsg = "Patient ID copied"
+                            showAlert = true
                         } label: {
                             Label("Copy Patient ID", systemImage: "doc.on.doc")
                                 .font(.footnote.weight(.semibold))
@@ -207,6 +269,11 @@ struct ClinicPatientDetailView: View {
             Button("Cancel", role: .cancel) { }
         } message: {
             Text("This will remove the patient from your clinic database.")
+        }
+        .alert("CaseCraft", isPresented: $showAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(alertMsg)
         }
     }
 }

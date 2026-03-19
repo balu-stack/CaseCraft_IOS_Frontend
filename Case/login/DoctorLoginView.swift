@@ -5,8 +5,8 @@ struct DoctorLoginView: View {
     @EnvironmentObject private var appState: AppState
     @State private var path = NavigationPath()
 
-    @State private var doctorId = ""
-    @State private var password = ""
+    @State private var doctorId = "DRB60A696167"
+    @State private var password = "balu@123"
     @State private var showPassword = false
 
     @State private var isLoggingIn = false
@@ -22,20 +22,23 @@ struct DoctorLoginView: View {
                 backgroundLayer
                 blobsLayer
 
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 18) {
+                VStack(spacing: 0) {
 
-                        Spacer(minLength: 28)
+                    topBar
 
-                        headerSection
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 18) {
 
-                        formCard
+                            Spacer(minLength: 28)
 
-                        Spacer(minLength: 30)
+                            headerSection
+                            formCard
+
+                            Spacer(minLength: 30)
+                        }
                     }
                 }
             }
-            // ✅ REGISTER BOTH DESTINATIONS HERE
             .navigationDestination(for: AuthRoute.self) { route in
                 switch route {
 
@@ -43,8 +46,8 @@ struct DoctorLoginView: View {
                     ForgotPasswordView(path: $path)
                         .environmentObject(appState)
 
-                case .resetPassword(let email):
-                    ResetPasswordView(email: email, path: $path)
+                case .resetPassword(let email, let otp):
+                    ResetPasswordView(email: email, otp: otp, path: $path)
                         .environmentObject(appState)
                 }
             }
@@ -56,7 +59,28 @@ struct DoctorLoginView: View {
         }
     }
 
-    // MARK: Background
+    private var topBar: some View {
+        HStack {
+            Button {
+                appState.screen = .landing
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.left")
+                    Text("Back")
+                }
+                .font(.headline)
+                .foregroundColor(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(.white.opacity(0.14))
+                .clipShape(Capsule())
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 14)
+    }
 
     private var backgroundLayer: some View {
         LinearGradient(
@@ -87,8 +111,6 @@ struct DoctorLoginView: View {
         }
     }
 
-    // MARK: Header
-
     private var headerSection: some View {
         VStack(spacing: 8) {
 
@@ -112,8 +134,6 @@ struct DoctorLoginView: View {
         }
     }
 
-    // MARK: Form Card
-
     private var formCard: some View {
 
         VStack(spacing: 16) {
@@ -134,8 +154,6 @@ struct DoctorLoginView: View {
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .padding(.horizontal, 18)
     }
-
-    // MARK: Fields
 
     private var doctorIdField: some View {
         HStack(spacing: 12) {
@@ -165,15 +183,15 @@ struct DoctorLoginView: View {
             }
             .foregroundColor(.white)
 
-            Button { showPassword.toggle() } label: {
+            Button {
+                showPassword.toggle()
+            } label: {
                 Image(systemName: showPassword ? "eye.slash.fill" : "eye.fill")
                     .foregroundColor(.white.opacity(0.85))
             }
         }
         .modifier(GlassInputStyle())
     }
-
-    // MARK: Forgot Password
 
     private var forgotPasswordButton: some View {
         Button {
@@ -186,14 +204,14 @@ struct DoctorLoginView: View {
         .padding(.top, 4)
     }
 
-    // MARK: Login Button
-
     private var loginButton: some View {
         Button(action: login) {
-
             HStack(spacing: 10) {
-                if isLoggingIn { ProgressView().tint(.black) }
-                else { Image(systemName: "arrow.right.circle.fill") }
+                if isLoggingIn {
+                    ProgressView().tint(.black)
+                } else {
+                    Image(systemName: "arrow.right.circle.fill")
+                }
 
                 Text(isLoggingIn ? "Logging in..." : "Login")
                     .fontWeight(.semibold)
@@ -214,30 +232,35 @@ struct DoctorLoginView: View {
             .stroke(.white.opacity(0.22), lineWidth: 1)
     }
 
-    // MARK: Logic
-
     private var canLogin: Bool {
-        !doctorId.trimmingCharacters(in: .whitespaces).isEmpty &&
-        !password.trimmingCharacters(in: .whitespaces).isEmpty
+        !doctorId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func login() {
         guard canLogin else { return }
 
         isLoggingIn = true
-        let id = doctorId.trimmingCharacters(in: .whitespaces)
-        let pass = password.trimmingCharacters(in: .whitespaces)
+        let id = doctorId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pass = password.trimmingCharacters(in: .whitespacesAndNewlines)
 
         Task {
-            let success = await AuthAPI.shared.login(doctorId: id, password: pass)
+            let response = await AuthAPI.shared.login(doctorId: id, password: pass)
+
             await MainActor.run {
                 isLoggingIn = false
-                if success {
-                    appState.screen = .doctorDashboard
-                } else {
+
+                guard let res = response, res.status == "success" else {
                     alertMsg = "Invalid Doctor ID or Password"
                     showAlert = true
+                    return
                 }
+
+                appState.doctorId = id
+                appState.doctorName = res.doctor_name ?? ""
+                appState.doctorPhone = res.doctor_phone ?? ""
+                appState.specialization = res.specialization ?? ""
+                appState.screen = .doctorDashboard
             }
         }
     }
@@ -254,4 +277,9 @@ private struct GlassInputStyle: ViewModifier {
             )
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
+}
+
+#Preview {
+    DoctorLoginView()
+        .environmentObject(AppState())
 }

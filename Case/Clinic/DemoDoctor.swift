@@ -1,32 +1,20 @@
-//
-//  DemoDoctor.swift
-//  Case
-//
-//  Created by SAIL L1 on 25/02/26.
-//
-
-
 import SwiftUI
 
-struct DemoDoctor: Identifiable, Hashable {
-    let id: String
-    let name: String
-    let phone: String
-    let specialization: String
-    let active: Bool
-}
-
 struct ClinicDoctorsView: View {
+
     @State private var searchText = ""
 
-    // Demo list (replace with API later)
-    @State private var doctors: [DemoDoctor] = [
-        .init(id: "D-1001", name: "Dr. Karthik", phone: "9000011111", specialization: "Orthodontist", active: true),
-        .init(id: "D-1002", name: "Dr. Priya", phone: "9000022222", specialization: "General Dentist", active: true),
-        .init(id: "D-1003", name: "Dr. Naveen", phone: "9000033333", specialization: "Oral Surgeon", active: false)
-    ]
+    @State private var isLoading = false
+    @State private var doctors: [Doctor] = []
 
-    var filtered: [DemoDoctor] {
+    @State private var showAlert = false
+    @State private var alertMsg = ""
+
+    private var clinicId: String {
+        ClinicSession.shared.clinicId
+    }
+
+    private var filtered: [Doctor] {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return doctors }
         return doctors.filter {
@@ -48,7 +36,8 @@ struct ClinicDoctorsView: View {
                     VStack(spacing: 12) {
 
                         NavigationLink {
-                            AddDoctorView()
+                            // ✅ pass clinic_id to AddDoctorView
+                            AddDoctorView(clinicId: clinicId)
                         } label: {
                             ClinicActionRow(
                                 icon: "stethoscope",
@@ -61,12 +50,20 @@ struct ClinicDoctorsView: View {
 
                         ClinicGlassCard {
                             VStack(alignment: .leading, spacing: 10) {
-                                Text("Doctors")
-                                    .font(.headline)
-                                    .foregroundStyle(.white)
+                                HStack {
+                                    Text("Doctors")
+                                        .font(.headline)
+                                        .foregroundStyle(.white)
+
+                                    Spacer()
+
+                                    if isLoading {
+                                        ProgressView().tint(.white)
+                                    }
+                                }
 
                                 if filtered.isEmpty {
-                                    Text("No doctors found.")
+                                    Text(isLoading ? "Loading..." : "No doctors found.")
                                         .font(.footnote)
                                         .foregroundStyle(.white.opacity(0.75))
                                 } else {
@@ -90,12 +87,23 @@ struct ClinicDoctorsView: View {
                     .padding(.top, 6)
                     .padding(.bottom, 26)
                 }
+                .refreshable { await loadDoctors() }
             }
             .padding(.top, 10)
         }
         .navigationTitle("Doctors")
         .navigationBarTitleDisplayMode(.inline)
+        .alert("CaseCraft", isPresented: $showAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(alertMsg)
+        }
+        .task {
+            await loadDoctors()
+        }
     }
+
+    // MARK: UI
 
     private var searchBar: some View {
         HStack(spacing: 10) {
@@ -121,7 +129,7 @@ struct ClinicDoctorsView: View {
         .padding(.horizontal)
     }
 
-    private func doctorRow(_ d: DemoDoctor) -> some View {
+    private func doctorRow(_ d: Doctor) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "stethoscope")
                 .foregroundStyle(.white)
@@ -151,39 +159,99 @@ struct ClinicDoctorsView: View {
         }
         .padding(.vertical, 8)
     }
+
+    // MARK: Data
+
+    @MainActor
+    private func showError(_ msg: String) {
+        alertMsg = msg
+        showAlert = true
+    }
+
+    private func loadDoctors() async {
+        let cid = clinicId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cid.isEmpty else {
+            await MainActor.run { showError("Clinic ID missing. Please login again.") }
+            return
+        }
+
+        await MainActor.run { isLoading = true }
+        do {
+            let list = try await ClinicDoctorAPI.shared.fetchDoctors(clinicId: cid)
+            await MainActor.run {
+                doctors = list
+                isLoading = false
+            }
+        } catch {
+            await MainActor.run {
+                isLoading = false
+                showError("Failed to load doctors: \(error.localizedDescription)")
+            }
+        }
+    }
 }
 
+// MARK: - Doctor Detail
+
+import SwiftUI
+
 struct DoctorDetailView: View {
-    let doctor: DemoDoctor
+    let doctor: Doctor
+
+    @Environment(\.dismiss) private var dismiss
+
     @State private var showDelete = false
+    @State private var isDeleting = false
+    @State private var showAlert = false
+    @State private var alertMessage = ""
+    @State private var deleteSuccess = false
 
     var body: some View {
         ZStack {
             CaseCraftBackground()
+
             VStack(spacing: 14) {
                 ClinicGlassCard {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(doctor.name)
                             .font(.title2.bold())
                             .foregroundStyle(.white)
+
                         Text("Doctor ID: \(doctor.id)")
                             .foregroundStyle(.white.opacity(0.75))
+
                         Text("Specialization: \(doctor.specialization)")
                             .foregroundStyle(.white.opacity(0.75))
+
                         Text("Phone: \(doctor.phone)")
+                            .foregroundStyle(.white.opacity(0.75))
+
+                        Text("Status: \(doctor.active ? "Active" : "Inactive")")
                             .foregroundStyle(.white.opacity(0.75))
                     }
                 }
 
-                Button(role: .destructive) { showDelete = true } label: {
-                    Text("Delete Doctor")
-                        .fontWeight(.semibold)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(.red.opacity(0.22))
-                        .foregroundStyle(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                Button(role: .destructive) {
+                    showDelete = true
+                } label: {
+                    HStack {
+                        if isDeleting {
+                            ProgressView()
+                                .tint(.white)
+                        } else {
+                            Image(systemName: "trash.fill")
+                        }
+
+                        Text(isDeleting ? "Deleting..." : "Delete Doctor")
+                            .fontWeight(.semibold)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(.red.opacity(0.22))
+                    .foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
                 }
+                .disabled(isDeleting)
 
                 Spacer()
             }
@@ -192,10 +260,46 @@ struct DoctorDetailView: View {
         .navigationTitle("Doctor")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Delete doctor?", isPresented: $showDelete) {
-            Button("Delete", role: .destructive) { }
+            Button("Delete", role: .destructive) {
+                deleteDoctor()
+            }
+
             Button("Cancel", role: .cancel) { }
         } message: {
             Text("This will remove the doctor from your clinic database.")
+        }
+        .alert("CaseCraft", isPresented: $showAlert) {
+            Button("OK") {
+                if deleteSuccess {
+                    dismiss()
+                }
+            }
+        } message: {
+            Text(alertMessage)
+        }
+    }
+
+    private func deleteDoctor() {
+        isDeleting = true
+
+        Task {
+            do {
+                let res = try await ClinicDoctorAPI.shared.deleteDoctor(doctorId: doctor.id)
+
+                await MainActor.run {
+                    isDeleting = false
+                    alertMessage = res.message
+                    deleteSuccess = res.status.lowercased() == "success"
+                    showAlert = true
+                }
+            } catch {
+                await MainActor.run {
+                    isDeleting = false
+                    alertMessage = "Failed to delete doctor: \(error.localizedDescription)"
+                    deleteSuccess = false
+                    showAlert = true
+                }
+            }
         }
     }
 }

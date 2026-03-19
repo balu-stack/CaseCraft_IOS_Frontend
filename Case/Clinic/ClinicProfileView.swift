@@ -3,13 +3,19 @@ import SwiftUI
 struct ClinicProfileView: View {
 
     @EnvironmentObject private var appState: AppState
-
     @State private var showLogoutAlert = false
 
-    // demo values
-    private let clinicName = "Balu Clinic"
-    private let clinicId = "C-baluclinic45"
-    private let email = "clinic@email.com"
+    private var clinicName: String {
+        ClinicSession.shared.clinicName
+    }
+
+    private var clinicId: String {
+        ClinicSession.shared.clinicId
+    }
+
+    private var email: String {
+        ClinicSession.shared.clinicEmail
+    }
 
     var body: some View {
         ZStack {
@@ -20,18 +26,22 @@ struct ClinicProfileView: View {
 
                     ClinicGlassCard {
                         HStack(spacing: 12) {
+
                             Image(systemName: "building.2.crop.circle.fill")
                                 .font(.system(size: 56))
                                 .foregroundStyle(.white.opacity(0.9))
 
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(clinicName)
+
+                                Text(clinicName.isEmpty ? "Clinic Name" : clinicName)
                                     .font(.title3.bold())
                                     .foregroundStyle(.white)
+
                                 Text("Clinic ID: \(clinicId)")
                                     .font(.footnote)
                                     .foregroundStyle(.white.opacity(0.75))
-                                Text(email)
+
+                                Text(email.isEmpty ? "Email not available" : email)
                                     .font(.footnote)
                                     .foregroundStyle(.white.opacity(0.75))
                             }
@@ -43,6 +53,7 @@ struct ClinicProfileView: View {
 
                     ClinicGlassCard {
                         VStack(alignment: .leading, spacing: 10) {
+
                             Text("Actions")
                                 .font(.headline)
                                 .foregroundStyle(.white)
@@ -78,14 +89,20 @@ struct ClinicProfileView: View {
             Button("Cancel", role: .cancel) {}
 
             Button("Logout", role: .destructive) {
-                // ✅ Choose ONE:
-
-                appState.screen = .landing       // ✅ best (no back issues)
-                // appState.screen = .clinicLogin // ✅ if you want direct clinic login
+                logout()
             }
 
         } message: {
             Text("Are you sure you want to logout?")
         }
+    }
+
+    private func logout() {
+        // ✅ clear session
+        ClinicSession.shared.clinicId = ""
+        ClinicSession.shared.clinicName = ""
+        ClinicSession.shared.clinicEmail = ""
+
+        appState.screen = .landing
     }
 }

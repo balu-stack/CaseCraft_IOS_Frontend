@@ -1,3 +1,11 @@
+//
+//  ClinicSendOtpRequest.swift
+//  Case
+//
+//  Created by SAIL L1 on 04/03/26.
+//
+
+
 import Foundation
 
 struct ClinicSendOtpRequest: Codable {
@@ -13,6 +21,10 @@ struct ClinicVerifyOtpRequest: Codable {
 struct ClinicOtpResponse: Codable {
     let status: String
     let message: String
+    let clinic_id: String?
+    let clinic_name: String?
+    let clinic_email: String?
+    let clinic_phone: String?
 }
 
 final class ClinicOTPAPI {

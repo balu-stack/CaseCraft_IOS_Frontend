@@ -1,3 +1,11 @@
+//
+//  ClinicLoginRequest.swift
+//  Case
+//
+//  Created by SAIL L1 on 04/03/26.
+//
+
+
 import Foundation
 
 struct ClinicLoginRequest: Codable {

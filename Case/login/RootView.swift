@@ -24,6 +24,16 @@ struct RootView: View {
 
         case .clinicDashboard:
             ClinicDashboardRootView()
+
+        case .clinicRegister:
+            NavigationStack {
+                ClinicRegistrationView()
+            }
+
+        case .clinicForgotPassword:
+            NavigationStack {
+                ClinicForgotPasswordView()
+            }
         }
     }
 }

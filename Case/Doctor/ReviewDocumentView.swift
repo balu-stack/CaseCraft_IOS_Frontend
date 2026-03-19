@@ -1,11 +1,3 @@
-//
-//  ReviewDocumentView.swift
-//  Case
-//
-//  Created by SAIL L1 on 26/02/26.
-//
-
-
 import SwiftUI
 
 struct ReviewDocumentView: View {
@@ -18,6 +10,10 @@ struct ReviewDocumentView: View {
     @State private var showPdfError = false
     @State private var pdfErrorMsg = ""
 
+    @State private var showSubmitAlert = false
+    @State private var submitAlertMsg = ""
+    @State private var isSubmitting = false
+
     var body: some View {
         ZStack {
             CaseCraftBackground()
@@ -25,48 +21,62 @@ struct ReviewDocumentView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 14) {
 
-                    // Document card (aligned)
                     documentCard
 
-                    // Actions
-                    // Actions
-                    HStack(spacing: 12) {
+                    VStack(spacing: 12) {
 
-                        // EDIT BUTTON
-                        Button {
-                            dismiss()
-                        } label: {
-                            Label("Edit", systemImage: "pencil")
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .background(.white.opacity(0.14))
-                                .foregroundStyle(.white)
-                                .clipShape(RoundedRectangle(cornerRadius: 16))
-                        }
+                        HStack(spacing: 12) {
 
-
-                        // DOWNLOAD PDF BUTTON
-                        Button {
-
-                            if let url = CasePDFExporter.export(form: form) {
-
-                                pdfURL = url
-                                showShare = true
-
-                            } else {
-
-                                pdfErrorMsg = "PDF generation failed. Please try again."
-                                showPdfError = true
+                            Button {
+                                dismiss()
+                            } label: {
+                                Label("Edit", systemImage: "pencil")
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 12)
+                                    .background(.white.opacity(0.14))
+                                    .foregroundStyle(.white)
+                                    .clipShape(RoundedRectangle(cornerRadius: 16))
                             }
 
-                        } label: {
-                            Label("Download PDF", systemImage: "arrow.down.doc")
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .background(.white)
-                                .foregroundStyle(.black)
-                                .clipShape(RoundedRectangle(cornerRadius: 16))
+                            Button {
+                                if let url = CasePDFExporter.export(form: form) {
+                                    pdfURL = url
+                                    showShare = true
+                                } else {
+                                    pdfErrorMsg = "PDF generation failed. Please try again."
+                                    showPdfError = true
+                                }
+                            } label: {
+                                Label("Download PDF", systemImage: "arrow.down.doc")
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 12)
+                                    .background(.white)
+                                    .foregroundStyle(.black)
+                                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                            }
                         }
+
+                        Button {
+                            submitCase(caseId: CaseSession.shared.caseId)
+                        } label: {
+                            HStack(spacing: 10) {
+                                if isSubmitting {
+                                    ProgressView().tint(.white)
+                                } else {
+                                    Image(systemName: "checkmark.seal.fill")
+                                }
+
+                                Text(isSubmitting ? "Submitting..." : "Final Submit")
+                                    .fontWeight(.semibold)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(.green.opacity(0.85))
+                            .foregroundStyle(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                        }
+                        .disabled(isSubmitting)
+                        .opacity(isSubmitting ? 0.75 : 1.0)
                     }
                     .padding(.horizontal, 16)
                 }
@@ -77,20 +87,50 @@ struct ReviewDocumentView: View {
         .navigationTitle("Review")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showShare) {
-
             if let url = pdfURL {
                 ShareSheet(items: [url])
             }
-
         }
         .alert("PDF Error", isPresented: $showPdfError) {
-
             Button("OK", role: .cancel) {}
-
         } message: {
-
             Text(pdfErrorMsg)
+        }
+        .alert("CaseCraft", isPresented: $showSubmitAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(submitAlertMsg)
+        }
+    }
 
+    private func submitCase(caseId: String) {
+        let trimmed = caseId.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !trimmed.isEmpty else {
+            submitAlertMsg = "Case ID missing. Please start documentation again."
+            showSubmitAlert = true
+            return
+        }
+
+        isSubmitting = true
+        let req = form.toSaveRequest(caseId: trimmed, isFinalSubmit: true)
+
+        Task {
+            do {
+                let res = try await CaseFormAPI.shared.saveForm(req: req)
+
+                await MainActor.run {
+                    isSubmitting = false
+                    submitAlertMsg = res.message
+                    showSubmitAlert = true
+                }
+            } catch {
+                await MainActor.run {
+                    isSubmitting = false
+                    submitAlertMsg = "Failed to save case: \(error.localizedDescription)"
+                    showSubmitAlert = true
+                }
+            }
         }
     }
 

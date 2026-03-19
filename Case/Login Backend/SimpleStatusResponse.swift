@@ -1,3 +1,11 @@
+//
+//  SimpleStatusResponse.swift
+//  Case
+//
+//  Created by SAIL L1 on 05/03/26.
+//
+
+
 import Foundation
 
 // MARK: - Common Response

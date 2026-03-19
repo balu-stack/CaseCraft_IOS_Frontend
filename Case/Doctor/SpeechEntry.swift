@@ -4,10 +4,11 @@
 //
 //  Created by SAIL L1 on 25/02/26.
 //
+
 import SwiftUI
 
 struct SpeechCaseFlowView: View {
-    
+
     let patientId: String
     @EnvironmentObject private var form: CaseFormData
     @StateObject private var asr = SpeechRecognizer()
@@ -20,10 +21,15 @@ struct SpeechCaseFlowView: View {
         case ortho = "Ortho Assessment"
         case perio = "Periodontal"
         case softTissue = "Soft Tissue"
+
         var id: String { rawValue }
     }
 
     @State private var selected: SpeechPage? = nil
+    @State private var isParsing = false
+    @State private var goToReview = false
+    @State private var lastSavedAt: Date? = nil
+    @State private var isSavingDraft = false
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -36,15 +42,38 @@ struct SpeechCaseFlowView: View {
                             .fontWeight(.bold)
                         Spacer()
                     }
+
                     Text("Patient: \(patientId)")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                }
+
+                if isSavingDraft {
+                    GlassPanel {
+                        HStack {
+                            ProgressView()
+                            Text("Saving draft...")
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                        }
+                    }
+                } else if lastSavedAt != nil {
+                    GlassPanel {
+                        HStack {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            Text("Draft saved")
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                        }
+                    }
                 }
 
                 Button {
                     Task {
                         if asr.isRecording {
                             await asr.stop()
+                            await processSpeech()
                         } else {
                             await asr.start()
                         }
@@ -52,16 +81,44 @@ struct SpeechCaseFlowView: View {
                 } label: {
                     HStack {
                         Image(systemName: asr.isRecording ? "stop.circle.fill" : "waveform")
-                        Text(asr.isRecording ? "Stop Recording" : "Start Recording")
+                        Text(buttonTitle)
                             .fontWeight(.bold)
                         Spacer()
-                        Image(systemName: "chevron.right")
+                        if isParsing {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "chevron.right")
+                        }
                     }
                     .padding()
                     .background(Color.accentColor.opacity(0.15))
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .disabled(isParsing || isSavingDraft)
+
+                GlassPanel {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Live Transcript")
+                            .font(.headline)
+
+                        Text(
+                            asr.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? "Speak now…"
+                            : asr.transcript
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+
+                if let err = asr.errorMessage {
+                    GlassPanel {
+                        Text(err)
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
 
                 VStack(spacing: 10) {
                     ForEach(SpeechPage.allCases) { p in
@@ -71,8 +128,11 @@ struct SpeechCaseFlowView: View {
                             HStack {
                                 Text(p.rawValue)
                                     .font(.headline)
+
                                 Spacer()
-                                StatusPill(text: "Pending", tint: .orange) // hook to real status later
+
+                                let s = status(for: p)
+                                StatusPill(text: s.text, tint: s.color)
                             }
                             .padding(14)
                             .background(.thinMaterial)
@@ -82,26 +142,473 @@ struct SpeechCaseFlowView: View {
                     }
                 }
 
+                Button {
+                    Task {
+                        await saveDraftNow()
+                        goToReview = true
+                    }
+                } label: {
+                    HStack {
+                        Image(systemName: "doc.text.fill")
+                        Text("Review & Submit")
+                            .fontWeight(.bold)
+                        Spacer()
+                        Image(systemName: "arrow.right")
+                    }
+                    .padding()
+                    .background(Color.green.opacity(0.18))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 6)
+
                 Spacer(minLength: 20)
             }
             .padding(16)
         }
         .navigationTitle("Speech")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            await loadDraft()
+        }
         .navigationDestination(item: $selected) { page in
-            // Open pages for editing
             switch page {
-            case .caseHistory: CaseHistoryHabitsPage().navigationTitle(page.rawValue)
-            case .dentalStatus: DentalStatusPage().navigationTitle(page.rawValue)
-            case .surgical: SurgicalContraindicationsPage().navigationTitle(page.rawValue)
-            case .pdi: MissingTeethPDIPage().navigationTitle(page.rawValue)
-            case .ortho: OrthoAssessmentPage().navigationTitle(page.rawValue)
-            case .perio: PeriodontalChartPage().navigationTitle(page.rawValue)
-            case .softTissue: SoftTissueExamPage().navigationTitle(page.rawValue)
+            case .caseHistory:
+                speechPageWrapper(title: page.rawValue) {
+                    CaseHistoryHabitsPage()
+                        .environmentObject(form)
+                }
+
+            case .dentalStatus:
+                speechPageWrapper(title: page.rawValue) {
+                    DentalStatusPage()
+                        .environmentObject(form)
+                }
+
+            case .surgical:
+                speechPageWrapper(title: page.rawValue) {
+                    SurgicalContraindicationsPage()
+                        .environmentObject(form)
+                }
+
+            case .pdi:
+                speechPageWrapper(title: page.rawValue) {
+                    MissingTeethPDIPage()
+                        .environmentObject(form)
+                }
+
+            case .ortho:
+                speechPageWrapper(title: page.rawValue) {
+                    OrthoAssessmentPage()
+                        .environmentObject(form)
+                }
+
+            case .perio:
+                speechPageWrapper(title: page.rawValue) {
+                    PeriodontalChartPage()
+                        .environmentObject(form)
+                }
+
+            case .softTissue:
+                speechPageWrapper(title: page.rawValue) {
+                    SoftTissueExamPage()
+                        .environmentObject(form)
+                }
+            }
+        }
+        .navigationDestination(isPresented: $goToReview) {
+            ReviewDocumentView()
+                .environmentObject(form)
+        }
+    }
+
+    @ViewBuilder
+    private func speechPageWrapper<Content: View>(
+        title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 12) {
+                content()
+                Spacer(minLength: 24)
+            }
+            .padding(16)
+            .padding(.bottom, 20)
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var buttonTitle: String {
+        if isParsing { return "Processing Speech..." }
+        return asr.isRecording ? "Stop Recording" : "Start Recording"
+    }
+
+    private func status(for page: SpeechPage) -> (text: String, color: Color) {
+        switch page {
+        case .caseHistory:
+            let filled = [
+                form.chiefComplaint,
+                form.presentingIllness,
+                form.pastMedicalHistory,
+                form.medication
+            ].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+
+            if filled >= 3 { return ("Completed", .green) }
+            if filled > 0 { return ("Partial", .yellow) }
+            return ("Pending", .orange)
+
+        case .dentalStatus:
+            let filled = [
+                form.treatmentSuggestions,
+                form.treatmentNotes
+            ].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+
+            if filled == 2 { return ("Completed", .green) }
+            if filled > 0 { return ("Partial", .yellow) }
+            return ("Pending", .orange)
+
+        case .surgical:
+            let filled = [
+                form.surgicalContraindications,
+                form.teethIndicatedForExtraction,
+                form.impactedTeethWar,
+                form.needForOrthognathicSurgery
+            ].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+
+            if filled >= 3 { return ("Completed", .green) }
+            if filled > 0 { return ("Partial", .yellow) }
+            return ("Pending", .orange)
+
+        case .pdi:
+            let filled = [
+                form.missingTeeth,
+                form.edentulousness,
+                form.acpPdiClassification
+            ].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+
+            if filled >= 2 { return ("Completed", .green) }
+            if filled > 0 { return ("Partial", .yellow) }
+            return ("Pending", .orange)
+
+        case .ortho:
+            let filled = [
+                form.headShape,
+                form.faceShape,
+                form.archShape,
+                form.palatalVault
+            ].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+
+            if filled >= 3 { return ("Completed", .green) }
+            if filled > 0 { return ("Partial", .yellow) }
+            return ("Pending", .orange)
+
+        case .perio:
+            if !form.perioNotes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return ("Completed", .green)
+            }
+            return ("Pending", .orange)
+
+        case .softTissue:
+            let filled = [
+                form.lip,
+                form.gingiva,
+                form.tongue,
+                form.palate,
+                form.oroPharynx
+            ].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+
+            if filled >= 3 { return ("Completed", .green) }
+            if filled > 0 { return ("Partial", .yellow) }
+            return ("Pending", .orange)
+        }
+    }
+
+    private func processSpeech() async {
+        let text = asr.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+
+        await MainActor.run {
+            isParsing = true
+        }
+
+        do {
+            let result = try await SpeechParserAPI.shared.parseSpeech(text: text)
+
+            await MainActor.run {
+                assign(result.chief_complaint, to: &form.chiefComplaint)
+                assign(result.presenting_illness, to: &form.presentingIllness)
+                assign(result.past_medical_history, to: &form.pastMedicalHistory)
+                assign(result.medication, to: &form.medication)
+
+                assignDiet(result.diet)
+                assignYesNo(result.smoking, to: &form.smoking)
+                assignYesNo(result.pan_chewing, to: &form.panChewing)
+                assignYesNo(result.gutkha, to: &form.gutkha)
+                assignYesNo(result.thumb_chewing, to: &form.thumbChewing)
+                assignYesNo(result.tongue_thrusting, to: &form.tongueThrusting)
+                assignYesNo(result.nail_biting, to: &form.nailBiting)
+                assignYesNo(result.lip_biting, to: &form.lipBiting)
+                assignYesNo(result.mouth_breathing, to: &form.mouthBreathing)
+
+                assign(result.treatment_suggestions, to: &form.treatmentSuggestions)
+                assign(result.treatment_notes, to: &form.treatmentNotes)
+
+                assign(result.surgical_contraindications, to: &form.surgicalContraindications)
+                assign(result.teeth_indicated_for_extraction, to: &form.teethIndicatedForExtraction)
+                assign(result.impacted_teeth_war, to: &form.impactedTeethWar)
+                assign(result.need_for_orthognathic_surgery, to: &form.needForOrthognathicSurgery)
+                assign(result.type_of_orthognathic_corrections, to: &form.typeOfOrthognathicCorrections)
+                assign(result.growth_or_swelling_present, to: &form.growthOrSwellingPresent)
+                assign(result.page3_treatment_suggestions, to: &form.page3TreatmentSuggestions)
+                assign(result.page3_notes, to: &form.page3Notes)
+
+                assign(result.missing_teeth, to: &form.missingTeeth)
+                assign(result.edentulousness, to: &form.edentulousness)
+                assign(result.acp_pdi_classification, to: &form.acpPdiClassification)
+                assign(result.abutment_adjunct_therapy, to: &form.abutmentAdjunctTherapy)
+                assign(result.abutment_inadequate_tooth_structure, to: &form.abutmentInadequateToothStructure)
+                assign(result.occlusal_evaluation, to: &form.occlusalEvaluation)
+                assign(result.class_iv_variant, to: &form.classIVVariant)
+                assign(result.sieberts_classification, to: &form.siebertsClassification)
+                assign(result.full_mouth_rehab_required, to: &form.fullMouthRehabRequired)
+
+                assign(result.head_shape, to: &form.headShape)
+                assign(result.face_shape, to: &form.faceShape)
+                assign(result.arch_shape, to: &form.archShape)
+                assign(result.palatal_vault, to: &form.palatalVault)
+                assign(result.dental_malocclusion, to: &form.dentalMalocclusion)
+                assign(result.skeletal_malocclusion, to: &form.skeletalMalocclusion)
+                assign(result.chin_prominence, to: &form.chinProminence)
+                assign(result.nasolabial_angle, to: &form.nasolabialAngle)
+                assign(result.lip_examination, to: &form.lipExamination)
+                assign(result.maxilla_features, to: &form.maxillaFeatures)
+                assign(result.mandible_features, to: &form.mandibleFeatures)
+                assign(result.interarch_relation, to: &form.interarchRelation)
+                assign(result.individual_tooth_variations, to: &form.individualToothVariations)
+
+                assign(result.perio_notes, to: &form.perioNotes)
+
+                assign(result.facial_form, to: &form.facialForm)
+                assign(result.profile_form, to: &form.profileForm)
+                assign(result.salivary_gland, to: &form.salivaryGland)
+                assign(result.tm_joint, to: &form.tmJoint)
+                assign(result.cervical_lymph_nodes, to: &form.cervicalLymphNodes)
+                assign(result.others, to: &form.others)
+
+                assign(result.lip, to: &form.lip)
+                assign(result.gingiva, to: &form.gingiva)
+                assign(result.alveolar_mucosa, to: &form.alveolarMucosa)
+                assign(result.labial_buccal_mucosa, to: &form.labialBuccalMucosa)
+                assign(result.tongue, to: &form.tongue)
+                assign(result.floor_of_mouth, to: &form.floorOfMouth)
+                assign(result.palate, to: &form.palate)
+                assign(result.oro_pharynx, to: &form.oroPharynx)
+
+                assignFrenum(result.labial_frenum_upper, to: &form.labialFrenumUpper)
+                assignFrenum(result.labial_frenum_lower, to: &form.labialFrenumLower)
+                assignFrenum(result.buccal_frenum_upper_left, to: &form.buccalFrenumUpperLeft)
+                assignFrenum(result.buccal_frenum_upper_right, to: &form.buccalFrenumUpperRight)
+                assignFrenum(result.buccal_frenum_lower_left, to: &form.buccalFrenumLowerLeft)
+                assignFrenum(result.buccal_frenum_lower_right, to: &form.buccalFrenumLowerRight)
+                assign(result.lingual_frenum, to: &form.lingualFrenum)
+
+                isParsing = false
+            }
+
+            await saveDraftNow()
+
+        } catch {
+            await MainActor.run {
+                asr.errorMessage = "Speech parse failed: \(error.localizedDescription)"
+                isParsing = false
             }
         }
     }
+
+    private func saveDraftNow() async {
+        let caseId = CaseSession.shared.caseId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !caseId.isEmpty else { return }
+
+        await MainActor.run {
+            isSavingDraft = true
+        }
+
+        let req = form.toSaveRequest(caseId: caseId, isFinalSubmit: false)
+
+        do {
+            _ = try await CaseFormAPI.shared.saveForm(req: req)
+
+            await MainActor.run {
+                lastSavedAt = Date()
+                isSavingDraft = false
+            }
+        } catch {
+            await MainActor.run {
+                isSavingDraft = false
+                asr.errorMessage = "Draft save failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func loadDraft() async {
+        let caseId = CaseSession.shared.caseId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !caseId.isEmpty else { return }
+
+        do {
+            let res = try await CaseFormLoadAPI.shared.loadForm(caseId: caseId)
+            guard let data = res.form else { return }
+
+            await MainActor.run {
+                form.chiefComplaint = data.chief_complaint ?? ""
+                form.presentingIllness = data.presenting_illness ?? ""
+                form.pastMedicalHistory = data.past_medical_history ?? ""
+                form.medication = data.medication ?? ""
+
+                form.diet = {
+                    let v = (data.diet ?? "").lowercased()
+                    if v.contains("non") { return .nonVeg }
+                    return .veg
+                }()
+
+                func mapYesNo(_ value: String?) -> YesNo {
+                    let v = (value ?? "").lowercased()
+                    return v == "yes" ? .yes : .no
+                }
+
+                form.smoking = mapYesNo(data.smoking)
+                form.panChewing = mapYesNo(data.pan_chewing)
+                form.gutkha = mapYesNo(data.gutkha)
+                form.thumbChewing = mapYesNo(data.thumb_chewing)
+                form.tongueThrusting = mapYesNo(data.tongue_thrusting)
+                form.nailBiting = mapYesNo(data.nail_biting)
+                form.lipBiting = mapYesNo(data.lip_biting)
+                form.mouthBreathing = mapYesNo(data.mouth_breathing)
+
+                form.treatmentSuggestions = data.treatment_suggestions ?? ""
+                form.treatmentNotes = data.treatment_notes ?? ""
+
+                form.surgicalContraindications = data.surgical_contraindications ?? ""
+                form.teethIndicatedForExtraction = data.teeth_indicated_for_extraction ?? ""
+                form.impactedTeethWar = data.impacted_teeth_war ?? ""
+                form.needForOrthognathicSurgery = data.need_for_orthognathic_surgery ?? ""
+                form.typeOfOrthognathicCorrections = data.type_of_orthognathic_corrections ?? ""
+                form.growthOrSwellingPresent = data.growth_or_swelling_present ?? ""
+                form.page3TreatmentSuggestions = data.page3_treatment_suggestions ?? ""
+                form.page3Notes = data.page3_notes ?? ""
+
+                form.missingTeeth = data.missing_teeth ?? ""
+                form.edentulousness = data.edentulousness ?? ""
+                form.acpPdiClassification = data.acp_pdi_classification ?? ""
+                form.abutmentAdjunctTherapy = data.abutment_adjunct_therapy ?? ""
+                form.abutmentInadequateToothStructure = data.abutment_inadequate_tooth_structure ?? ""
+                form.occlusalEvaluation = data.occlusal_evaluation ?? ""
+                form.classIVVariant = data.class_iv_variant ?? ""
+                form.siebertsClassification = data.sieberts_classification ?? ""
+                form.fullMouthRehabRequired = data.full_mouth_rehab_required ?? ""
+
+                form.headShape = data.head_shape ?? ""
+                form.faceShape = data.face_shape ?? ""
+                form.archShape = data.arch_shape ?? ""
+                form.palatalVault = data.palatal_vault ?? ""
+                form.dentalMalocclusion = data.dental_malocclusion ?? ""
+                form.skeletalMalocclusion = data.skeletal_malocclusion ?? ""
+                form.chinProminence = data.chin_prominence ?? ""
+                form.nasolabialAngle = data.nasolabial_angle ?? ""
+                form.lipExamination = data.lip_examination ?? ""
+                form.maxillaFeatures = data.maxilla_features ?? ""
+                form.mandibleFeatures = data.mandible_features ?? ""
+                form.interarchRelation = data.interarch_relation ?? ""
+                form.individualToothVariations = data.individual_tooth_variations ?? ""
+
+                form.perioNotes = data.perio_notes ?? ""
+
+                form.facialForm = data.facial_form ?? ""
+                form.profileForm = data.profile_form ?? ""
+                form.salivaryGland = data.salivary_gland ?? ""
+                form.tmJoint = data.tm_joint ?? ""
+                form.cervicalLymphNodes = data.cervical_lymph_nodes ?? ""
+                form.others = data.others ?? ""
+
+                form.lip = data.lip ?? ""
+                form.gingiva = data.gingiva ?? ""
+                form.alveolarMucosa = data.alveolar_mucosa ?? ""
+                form.labialBuccalMucosa = data.labial_buccal_mucosa ?? ""
+                form.tongue = data.tongue ?? ""
+                form.floorOfMouth = data.floor_of_mouth ?? ""
+                form.palate = data.palate ?? ""
+                form.oroPharynx = data.oro_pharynx ?? ""
+                form.lingualFrenum = data.lingual_frenum ?? ""
+                func mapFrenum(_ value: String?) -> FrenumClass {
+                    let v = (value ?? "")
+                        .lowercased()
+                        .replacingOccurrences(of: " ", with: "")
+
+                    switch v {
+                    case "classi", "class1":
+                        return .classI
+                    case "classii", "class2":
+                        return .classII
+                    case "classiii", "class3":
+                        return .classIII
+                    default:
+                        return .classI
+                    }
+                }
+
+                form.labialFrenumUpper = mapFrenum(data.labial_frenum_upper)
+                form.labialFrenumLower = mapFrenum(data.labial_frenum_lower)
+                form.buccalFrenumUpperLeft = mapFrenum(data.buccal_frenum_upper_left)
+                form.buccalFrenumUpperRight = mapFrenum(data.buccal_frenum_upper_right)
+                form.buccalFrenumLowerLeft = mapFrenum(data.buccal_frenum_lower_left)
+                form.buccalFrenumLowerRight = mapFrenum(data.buccal_frenum_lower_right)
+            }
+        } catch {
+            print("Speech draft load failed:", error.localizedDescription)
+        }
+    }
+
+    private func assign(_ value: String?, to field: inout String) {
+        let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !trimmed.isEmpty {
+            field = trimmed
+        }
+    }
+
+    private func assignDiet(_ value: String?) {
+        let v = value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        if v == "veg" {
+            form.diet = .veg
+        } else if v == "nonveg" || v == "non-veg" || v == "non veg" {
+            form.diet = .nonVeg
+        }
+    }
+
+    private func assignYesNo(_ value: String?, to field: inout YesNo) {
+        let v = value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        if v == "yes" {
+            field = .yes
+        } else if v == "no" {
+            field = .no
+        }
+    }
+
+    private func assignFrenum(_ value: String?, to field: inout FrenumClass) {
+        let v = value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+
+        switch v {
+        case "classi", "class1", "class i":
+            field = .classI
+        case "classii", "class2", "class ii":
+            field = .classII
+        case "classiii", "class3", "class iii":
+            field = .classIII
+        default:
+            break
+        }
+    }
 }
+
 
 // MARK: - PAGE 1 (Case History + Habits)
 
@@ -126,15 +633,17 @@ struct CaseHistoryHabitsPage: View {
                 Text("Habits")
                     .font(.headline)
 
-                HStack {
-                    Text("Diet").frame(width: 120, alignment: .leading)
-                    Spacer()
-                    SegmentedPicker(items: DietType.allCases.map { $0.rawValue },
-                                    selected: Binding(
-                                        get: { form.diet.rawValue },
-                                        set: { form.diet = DietType(rawValue: $0) ?? .veg }
-                                    ))
-                }
+                    HStack {
+                        Text("Diet").frame(width: 120, alignment: .leading)
+                        Spacer()
+                        SegmentedPicker(
+                            items: DietType.allCases.map { $0.rawValue },
+                            selected: Binding(
+                                get: { form.diet.rawValue },
+                                set: { form.diet = DietType(rawValue: $0) ?? .veg }
+                            )
+                        )
+                    }
 
                 YesNoRow(title: "Smoking", value: $form.smoking)
                 YesNoRow(title: "Pan chewing", value: $form.panChewing)
@@ -172,14 +681,12 @@ struct DentalStatusPage: View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 18) {
 
-                // MARK: - Dental Status Panel
                 GlassPanel {
                     VStack(spacing: 16) {
 
                         Text("Dental Status")
                             .font(.headline)
 
-                        // ✅ Centered + Scrollable
                         ScrollView(.horizontal, showsIndicators: false) {
                             VStack(spacing: 18) {
 
@@ -204,18 +711,21 @@ struct DentalStatusPage: View {
                     }
                 }
 
-                // MARK: - Treatment Panel
                 GlassPanel {
                     Text("Treatment / Notes")
                         .font(.headline)
 
-                    LabeledTextEditor("Treatment Suggestions",
-                                      text: $form.treatmentSuggestions,
-                                      height: 90)
+                    LabeledTextEditor(
+                        "Treatment Suggestions",
+                        text: $form.treatmentSuggestions,
+                        height: 90
+                    )
 
-                    LabeledTextEditor("Notes",
-                                      text: $form.treatmentNotes,
-                                      height: 90)
+                    LabeledTextEditor(
+                        "Notes",
+                        text: $form.treatmentNotes,
+                        height: 90
+                    )
                 }
             }
             .padding(.horizontal, 16)
@@ -235,9 +745,6 @@ struct DentalStatusPage: View {
         }
     }
 }
-
-// MARK: - PAGE 3 (Surgical Contraindications etc.)
-
 
 // MARK: - PAGE 4 (Missing Teeth + PDI)
 
@@ -313,18 +820,17 @@ struct PeriodontalChartPage: View {
                 Text("Periodontal Chart")
                     .font(.headline)
 
-                // Simple grid placeholder similar to screenshot
                 ScrollView(.horizontal, showsIndicators: false) {
                     VStack(spacing: 10) {
                         PerioRow(label: "FUR", teeth: teeth)
                         PerioRow(label: "MOB", teeth: teeth)
                         PerioRow(label: "BOP", teeth: teeth)
                         PerioRow(label: "CAL", teeth: teeth)
-                        PerioRow(label: "PD",  teeth: teeth)
+                        PerioRow(label: "PD", teeth: teeth)
 
                         Divider().opacity(0.25)
 
-                        PerioRow(label: "PD",  teeth: teeth)
+                        PerioRow(label: "PD", teeth: teeth)
                         PerioRow(label: "CAL", teeth: teeth)
                         PerioRow(label: "BOP", teeth: teeth)
                         PerioRow(label: "MOB", teeth: teeth)
@@ -351,7 +857,7 @@ struct PerioRow: View {
                 .foregroundStyle(.secondary)
 
             HStack(spacing: 6) {
-                ForEach(teeth, id: \.self) { t in
+                ForEach(teeth, id: \.self) { _ in
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(Color.gray.opacity(0.10))
                         .frame(width: 42, height: 28)
@@ -412,7 +918,6 @@ struct SoftTissueExamPage: View {
                     rightTitle: "Floor of the mouth", rightText: $form.floorOfMouth
                 )
 
-                // Palate dropdown like screenshot
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Palate")
                         .font(.subheadline.weight(.semibold))
@@ -449,8 +954,6 @@ struct SoftTissueExamPage: View {
 }
 
 // MARK: - Reusable UI components
-
-
 
 struct LabeledTextField: View {
     let title: String

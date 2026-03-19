@@ -1,3 +1,11 @@
+//
+//  CaseSession.swift
+//  Case
+//
+//  Created by SAIL L1 on 10/03/26.
+//
+
+
 import Foundation
 
 final class CaseSession {

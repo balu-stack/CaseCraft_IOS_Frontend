@@ -1,11 +1,3 @@
-//
-//  SpeechRecognizer.swift
-//  Case
-//
-//  Created by SAIL L1 on 25/02/26.
-//
-
-
 import Foundation
 import Speech
 import AVFoundation
@@ -23,7 +15,6 @@ final class SpeechRecognizer: ObservableObject {
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-IN"))
 
     func requestPermissions() async -> Bool {
-        // Speech permission
         let speechAuth = await withCheckedContinuation { (cont: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
             SFSpeechRecognizer.requestAuthorization { status in
                 cont.resume(returning: status)
@@ -35,7 +26,6 @@ final class SpeechRecognizer: ObservableObject {
             return false
         }
 
-        // Microphone permission
         let micGranted = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
             AVAudioApplication.requestRecordPermission { granted in
                 cont.resume(returning: granted)
@@ -51,7 +41,8 @@ final class SpeechRecognizer: ObservableObject {
     }
 
     func start() async {
-        if isRecording { return }
+        guard !isRecording else { return }
+
         errorMessage = nil
         transcript = ""
 
@@ -59,24 +50,25 @@ final class SpeechRecognizer: ObservableObject {
         guard ok else { return }
 
         do {
-            // Cancel existing task
             task?.cancel()
             task = nil
+            request = nil
 
-            // Audio session
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .measurement, options: [.duckOthers])
+            try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
             try session.setActive(true, options: .notifyOthersOnDeactivation)
 
-            request = SFSpeechAudioBufferRecognitionRequest()
-            guard let request else { throw NSError(domain: "ASR", code: 1) }
-
-            request.shouldReportPartialResults = true
+            let newRequest = SFSpeechAudioBufferRecognitionRequest()
+            newRequest.shouldReportPartialResults = true
+            request = newRequest
 
             let inputNode = audioEngine.inputNode
-            let format = inputNode.outputFormat(forBus: 0)
+            let format = inputNode.inputFormat(forBus: 0)
 
-            // Remove old tap if any
+            guard format.sampleRate > 0, format.channelCount > 0 else {
+                throw NSError(domain: "ASR", code: 2, userInfo: [NSLocalizedDescriptionKey: "Invalid microphone audio format"])
+            }
+
             inputNode.removeTap(onBus: 0)
             inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
                 self?.request?.append(buffer)
@@ -86,14 +78,15 @@ final class SpeechRecognizer: ObservableObject {
             try audioEngine.start()
             isRecording = true
 
-            task = recognizer?.recognitionTask(with: request) { [weak self] result, error in
+            task = recognizer?.recognitionTask(with: newRequest) { [weak self] result, error in
                 guard let self else { return }
 
                 if let result {
                     self.transcript = result.bestTranscription.formattedString
                 }
 
-                if error != nil || (result?.isFinal == true) {
+                if let error {
+                    self.errorMessage = "Speech recognition failed: \(error.localizedDescription)"
                     Task { @MainActor in
                         await self.stop()
                     }
@@ -107,16 +100,12 @@ final class SpeechRecognizer: ObservableObject {
     }
 
     func stop() async {
-        if !isRecording { return }
+        guard isRecording else { return }
 
         audioEngine.stop()
         audioEngine.inputNode.removeTap(onBus: 0)
 
         request?.endAudio()
-        request = nil
-
-        task?.cancel()
-        task = nil
 
         do {
             try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -124,26 +113,4 @@ final class SpeechRecognizer: ObservableObject {
 
         isRecording = false
     }
-}
-extension CaseFormData {
-    var missingRequiredFields: [String] {
-        var missing: [String] = []
-
-        func req(_ label: String, _ value: String) {
-            if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                missing.append(label)
-            }
-        }
-
-        // Example required fields (add yours)
-        req("Chief Complaint", chiefComplaint)
-        req("Presenting Illness", presentingIllness)
-        req("Missing Teeth", missingTeeth)
-        req("Head Shape", headShape)
-        req("Face Shape", faceShape)
-
-        return missing
-    }
-
-    var isComplete: Bool { missingRequiredFields.isEmpty }
 }

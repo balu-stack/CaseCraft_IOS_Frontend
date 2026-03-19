@@ -56,21 +56,27 @@ struct ForgotPasswordView: View {
 
                             TextField("Enter OTP", text: $otp)
                                 .keyboardType(.numberPad)
+                                .textContentType(.oneTimeCode)
                                 .foregroundColor(.white)
                         }
                         .modifier(GlassInputStyle())
 
-                        Button("Resend OTP") { resendOtp() }
-                            .font(.footnote.weight(.semibold))
-                            .foregroundColor(.white.opacity(0.95))
-                            .disabled(isLoading)
-                            .opacity(isLoading ? 0.7 : 1.0)
+                        Button("Resend OTP") {
+                            Task { await sendOtp() }
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundColor(.white.opacity(0.95))
+                        .disabled(isLoading)
+                        .opacity(isLoading ? 0.7 : 1.0)
                     }
                 }
 
                 Button {
-                    if otpSent { verifyOtp() }
-                    else { sendOtp() }
+                    if otpSent {
+                        Task { await verifyOtpAndGoNext() }
+                    } else {
+                        Task { await sendOtp() }
+                    }
                 } label: {
                     HStack(spacing: 10) {
                         if isLoading { ProgressView().tint(.black) }
@@ -90,8 +96,8 @@ struct ForgotPasswordView: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: AuthRoute.self) { route in
-            if case .resetPassword(let email) = route {
-                ResetPasswordView(email: email, path: $path)
+            if case .resetPassword(let email, let otp) = route {
+                ResetPasswordView(email: email, otp: otp, path: $path)
                     .environmentObject(appState)
             }
         }
@@ -102,54 +108,72 @@ struct ForgotPasswordView: View {
         }
     }
 
-    private func sendOtp() {
+    // MARK: - Backend Calls
 
-        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard !trimmed.isEmpty else {
-            alertMsg = "Enter email"
-            showAlert = true
+    private func sendOtp() async {
+        let trimmed = email.trimmedLower
+        guard trimmed.contains("@"), trimmed.contains(".") else {
+            await MainActor.run { showMsg("Enter a valid email") }
             return
         }
 
-        isLoading = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-            isLoading = false
-            otpSent = true
-            otp = ""
-            alertMsg = "OTP sent successfully"
-            showAlert = true
+        await MainActor.run { isLoading = true }
+        do {
+            let res = try await DoctorForgotAPI.shared.sendOtp(email: trimmed)
+
+            await MainActor.run {
+                isLoading = false
+                otpSent = res.status.lowercased() == "success"
+                otp = ""
+                showMsg(res.message)
+            }
+        } catch {
+            await MainActor.run {
+                isLoading = false
+                showMsg("Server error: \(error.localizedDescription)")
+            }
         }
     }
 
-    private func resendOtp() {
-        isLoading = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-            isLoading = false
-            otp = ""
-            alertMsg = "OTP resent successfully"
-            showAlert = true
-        }
-    }
-
-    private func verifyOtp() {
-
+    private func verifyOtpAndGoNext() async {
+        let trimmedEmail = email.trimmedLower
         let code = otp.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        guard code == "1234" else {
-            alertMsg = "Invalid OTP"
-            showAlert = true
+        guard code.count == 6, code.allSatisfy(\.isNumber) else {
+            await MainActor.run { showMsg("Enter 6-digit OTP") }
             return
         }
 
-        path.append(AuthRoute.resetPassword(email: email))
+        await MainActor.run { isLoading = true }
+        do {
+            let res = try await DoctorForgotAPI.shared.verifyOtp(email: trimmedEmail, otp: code)
+
+            await MainActor.run {
+                isLoading = false
+                showMsg(res.message)
+
+                if res.status.lowercased() == "success" {
+                    path.append(AuthRoute.resetPassword(email: trimmedEmail, otp: code))
+                }
+            }
+        } catch {
+            await MainActor.run {
+                isLoading = false
+                showMsg("Server error: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    // ✅ Keep this OUTSIDE other functions
+    private func showMsg(_ text: String) {
+        alertMsg = text
+        showAlert = true
     }
 }
 
+// MARK: - Glass Style
 private struct GlassInputStyle: ViewModifier {
-
     func body(content: Content) -> some View {
-
         content
             .padding()
             .background(.white.opacity(0.14))
@@ -157,8 +181,12 @@ private struct GlassInputStyle: ViewModifier {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(.white.opacity(0.22), lineWidth: 1)
             )
-            .clipShape(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-            )
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+private extension String {
+    var trimmedLower: String {
+        trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 }

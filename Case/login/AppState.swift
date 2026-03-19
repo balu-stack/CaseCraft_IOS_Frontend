@@ -9,7 +9,14 @@ final class AppState: ObservableObject {
         case doctorDashboard
         case clinicLogin
         case clinicDashboard
+        case clinicRegister
+        case clinicForgotPassword
     }
 
     @Published var screen: Screen = .splash
+
+    @Published var doctorId: String = ""
+    @Published var doctorName: String = ""
+    @Published var doctorPhone: String = ""
+    @Published var specialization: String = ""
 }

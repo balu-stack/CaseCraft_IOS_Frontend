@@ -2,7 +2,6 @@ import SwiftUI
 
 // MARK: - DATA MODEL (All form fields in one place)
 
-
 final class CaseFormData: ObservableObject {
 
     // Page 1: Case History + Habits
@@ -46,7 +45,7 @@ final class CaseFormData: ObservableObject {
     @Published var siebertsClassification = ""
     @Published var fullMouthRehabRequired = ""
 
-    // Page 5: Ortho style fields (based on screenshot)
+    // Page 5: Ortho style fields
     @Published var headShape = ""
     @Published var faceShape = ""
     @Published var archShape = ""
@@ -61,10 +60,10 @@ final class CaseFormData: ObservableObject {
     @Published var interarchRelation = ""
     @Published var individualToothVariations = ""
 
-    // Page 6: Periodontal chart (placeholder values)
+    // Page 6
     @Published var perioNotes = ""
 
-    // Page 7: Soft tissue exam + frenum classes
+    // Page 7
     @Published var facialForm = ""
     @Published var profileForm = ""
     @Published var salivaryGland = ""
@@ -112,13 +111,11 @@ enum FrenumClass: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-// MARK: - FLOW ROOT (This is what you push after selecting Manual/Speech)
+// MARK: - FLOW ROOT
 
 enum EntryMode { case manual, speech }
 
-
-
-// MARK: - MANUAL FLOW (Next/Back)
+// MARK: - MANUAL FLOW
 
 struct ManualCaseFlowView: View {
     
@@ -126,6 +123,10 @@ struct ManualCaseFlowView: View {
     @State private var showMissingAlert = false
     @State private var missingFields: [String] = []
     @State private var goToReview = false
+    @State private var autoSaveTask: Task<Void, Never>? = nil
+    @State private var lastSavedAt: Date? = nil
+    @State private var didLoadDraft = false
+
     let patientId: String
     
     enum Page: Int, CaseIterable, Identifiable {
@@ -142,12 +143,12 @@ struct ManualCaseFlowView: View {
         var title: String {
             switch self {
             case .caseHistoryHabits: return "Case History"
-            case .dentalStatus:      return "Dental Status"
-            case .surgical:          return "Surgical"
-            case .missingTeethPdi:   return "PDI / Missing Teeth"
-            case .orthoAssessment:   return "Ortho Assessment"
-            case .periodontal:       return "Periodontal"
-            case .softTissue:        return "Soft Tissue"
+            case .dentalStatus: return "Dental Status"
+            case .surgical: return "Surgical"
+            case .missingTeethPdi: return "PDI / Missing Teeth"
+            case .orthoAssessment: return "Ortho Assessment"
+            case .periodontal: return "Periodontal"
+            case .softTissue: return "Soft Tissue"
             }
         }
     }
@@ -157,47 +158,150 @@ struct ManualCaseFlowView: View {
     var body: some View {
         VStack(spacing: 0) {
             progressHeader
-            
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 12) {
-                    switch page {
-                    case .caseHistoryHabits:
-                        CaseHistoryHabitsPage()
-                        
-                    case .dentalStatus:
-                        DentalStatusPage()
-                        
-                    case .surgical:
-                        SurgicalContraindicationsPage()
-                        
-                    case .missingTeethPdi:
-                        MissingTeethPDIPage()
-                        
-                    case .orthoAssessment:
-                        OrthoAssessmentPage()
-                        
-                    case .periodontal:
-                        PeriodontalChartPage()
-                        
-                    case .softTissue:
-                        SoftTissueExamPage()
-                    }
-                    
-                    Spacer(minLength: 24)
-                }
-                .padding(16)
-                .padding(.bottom, 20)
-            }
-            
+            autoSaveBannerSection
+            pageContent
             navBar
         }
         .navigationTitle("Manual • \(page.title)")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard !didLoadDraft else { return }
+            didLoadDraft = true
+            await loadDraft()
+        }
+        .onChange(of: autoSaveTrigger) {
+            autoSaveDraft()
+        }
+        .onDisappear {
+            autoSaveTask?.cancel()
+        }
+    }
+
+    private var autoSaveBannerSection: some View {
+        Group {
+            if lastSavedAt != nil {
+                autoSaveBanner
+            }
+        }
+    }
+
+    private var pageContent: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 12) {
+                currentPageView
+                Spacer(minLength: 24)
+            }
+            .padding(16)
+            .padding(.bottom, 20)
+        }
+    }
+
+    @ViewBuilder
+    private var currentPageView: some View {
+        switch page {
+        case .caseHistoryHabits:
+            CaseHistoryHabitsPage()
+        case .dentalStatus:
+            DentalStatusPage()
+        case .surgical:
+            SurgicalContraindicationsPage()
+        case .missingTeethPdi:
+            MissingTeethPDIPage()
+        case .orthoAssessment:
+            OrthoAssessmentPage()
+        case .periodontal:
+            PeriodontalChartPage()
+        case .softTissue:
+            SoftTissueExamPage()
+        }
+    }
+
+    private var autoSaveTrigger: String {
+        [
+            form.chiefComplaint,
+            form.presentingIllness,
+            form.pastMedicalHistory,
+            form.medication,
+
+            form.diet.rawValue,
+            form.smoking.rawValue,
+            form.panChewing.rawValue,
+            form.gutkha.rawValue,
+            form.thumbChewing.rawValue,
+            form.tongueThrusting.rawValue,
+            form.nailBiting.rawValue,
+            form.lipBiting.rawValue,
+            form.mouthBreathing.rawValue,
+
+            form.treatmentSuggestions,
+            form.treatmentNotes,
+
+            form.surgicalContraindications,
+            form.teethIndicatedForExtraction,
+            form.impactedTeethWar,
+            form.needForOrthognathicSurgery,
+            form.typeOfOrthognathicCorrections,
+            form.growthOrSwellingPresent,
+            form.page3TreatmentSuggestions,
+            form.page3Notes,
+
+            form.missingTeeth,
+            form.edentulousness,
+            form.acpPdiClassification,
+            form.abutmentAdjunctTherapy,
+            form.abutmentInadequateToothStructure,
+            form.occlusalEvaluation,
+            form.classIVVariant,
+            form.siebertsClassification,
+            form.fullMouthRehabRequired,
+
+            form.headShape,
+            form.faceShape,
+            form.archShape,
+            form.palatalVault,
+            form.dentalMalocclusion,
+            form.skeletalMalocclusion,
+            form.chinProminence,
+            form.nasolabialAngle,
+            form.lipExamination,
+            form.maxillaFeatures,
+            form.mandibleFeatures,
+            form.interarchRelation,
+            form.individualToothVariations,
+
+            form.perioNotes,
+
+            form.facialForm,
+            form.profileForm,
+            form.salivaryGland,
+            form.tmJoint,
+            form.cervicalLymphNodes,
+            form.others,
+
+            form.lip,
+            form.gingiva,
+            form.alveolarMucosa,
+            form.labialBuccalMucosa,
+            form.tongue,
+            form.floorOfMouth,
+            form.palate,
+            form.oroPharynx,
+
+            form.labialFrenumUpper.rawValue,
+            form.labialFrenumLower.rawValue,
+            form.buccalFrenumUpperLeft.rawValue,
+            form.buccalFrenumUpperRight.rawValue,
+            form.buccalFrenumLowerLeft.rawValue,
+            form.buccalFrenumLowerRight.rawValue,
+
+            form.lingualFrenum
+        ].joined(separator: "|")
     }
     
     private var progressHeader: some View {
         let idx = page.rawValue + 1
         let total = Page.allCases.count
+
         return VStack(spacing: 8) {
             HStack {
                 Text("Patient: \(patientId)")
@@ -216,11 +320,23 @@ struct ManualCaseFlowView: View {
         .padding(.bottom, 10)
         .background(.thinMaterial)
     }
+
+    private var autoSaveBanner: some View {
+        HStack {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+            Text("Draft auto-saved")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.thinMaterial)
+    }
     
     private var navBar: some View {
         HStack(spacing: 12) {
-            
-            // BACK BUTTON
             Button {
                 goBack()
             } label: {
@@ -234,8 +350,6 @@ struct ManualCaseFlowView: View {
             .disabled(page == .caseHistoryHabits)
             .opacity(page == .caseHistoryHabits ? 0.5 : 1)
             
-            
-            // NEXT / FINISH BUTTON
             Button {
                 nextOrFinish()
             } label: {
@@ -250,77 +364,226 @@ struct ManualCaseFlowView: View {
         }
         .padding(16)
         .background(.thinMaterial)
-        
-        // Missing fields alert
-        .alert("Missing Required Fields",
-               isPresented: $showMissingAlert) {
-            
+        .alert("Missing Required Fields", isPresented: $showMissingAlert) {
             Button("OK", role: .cancel) {}
-            
         } message: {
-            
             Text(
                 missingFields.isEmpty
                 ? "Please fill required fields"
                 : missingFields.joined(separator: "\n")
             )
         }
-        
-        // Navigate to Review Page
         .navigationDestination(isPresented: $goToReview) {
-            
             ReviewDocumentView()
                 .environmentObject(form)
         }
     }
     
-    
-    // MARK: - BACK
-    
     private func goBack() {
-        
         guard let prev = Page(rawValue: page.rawValue - 1) else { return }
-        
         page = prev
     }
     
-    
-    // MARK: - NEXT OR FINISH
-    
     private func nextOrFinish() {
-        
-        // If last page → finish
-        if page == .softTissue {
-            
-            missingFields = form.missingRequiredFields
-            
-            if missingFields.isEmpty {
-                
-                // All fields filled → go to review page
-                goToReview = true
-                
+
+        Task {
+
+            await saveDraftNow()   // 🔥 immediate save
+
+            if page == .softTissue {
+
+                missingFields = form.missingRequiredFields
+
+                if missingFields.isEmpty {
+                    goToReview = true
+                } else {
+                    showMissingAlert = true
+                }
+
             } else {
-                
-                // Show missing alert
-                showMissingAlert = true
+                goNext()
             }
-            
-        } else {
-            
-            // Normal next page
-            goNext()
         }
     }
     
-    
-    // MARK: - NEXT
-    
     private func goNext() {
-        
         guard let next = Page(rawValue: page.rawValue + 1) else { return }
-        
         page = next
     }
-}
-// MARK: - SPEECH FLOW (Status list + open any page)
 
+    private func autoSaveDraft() {
+        let caseId = CaseSession.shared.caseId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !caseId.isEmpty else { return }
+
+        autoSaveTask?.cancel()
+
+        autoSaveTask = Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+
+            if Task.isCancelled { return }
+
+            let req = form.toSaveRequest(caseId: caseId, isFinalSubmit: false)
+
+            do {
+                _ = try await CaseFormAPI.shared.saveForm(req: req)
+                await MainActor.run {
+                    lastSavedAt = Date()
+                }
+            } catch {
+                print("Auto-save failed: \(error.localizedDescription)")
+            }
+        }
+    }
+    private func saveDraftNow() async {
+
+        let caseId = CaseSession.shared.caseId
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !caseId.isEmpty else { return }
+
+        let req = form.toSaveRequest(
+            caseId: caseId,
+            isFinalSubmit: false
+        )
+
+        do {
+            _ = try await CaseFormAPI.shared.saveForm(req: req)
+
+            await MainActor.run {
+                lastSavedAt = Date()
+            }
+
+        } catch {
+            print("Immediate save failed:", error.localizedDescription)
+        }
+    }
+    private func loadDraft() async {
+
+        let caseId = CaseSession.shared.caseId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !caseId.isEmpty else { return }
+
+        do {
+
+            let res = try await CaseFormLoadAPI.shared.loadForm(caseId: caseId)
+
+            guard let data = res.form else { return }
+
+            await MainActor.run {
+
+                // Page 1
+                form.chiefComplaint = data.chief_complaint ?? ""
+                form.presentingIllness = data.presenting_illness ?? ""
+                form.pastMedicalHistory = data.past_medical_history ?? ""
+                form.medication = data.medication ?? ""
+
+                form.diet = {
+                    let v = (data.diet ?? "").lowercased()
+                    if v.contains("non") { return .nonVeg }
+                    return .veg
+                }()
+
+                func mapYesNo(_ value: String?) -> YesNo {
+                    let v = (value ?? "").lowercased()
+                    return v == "yes" ? .yes : .no
+                }
+
+                form.smoking = mapYesNo(data.smoking)
+                form.panChewing = mapYesNo(data.pan_chewing)
+                form.gutkha = mapYesNo(data.gutkha)
+                form.thumbChewing = mapYesNo(data.thumb_chewing)
+                form.tongueThrusting = mapYesNo(data.tongue_thrusting)
+                form.nailBiting = mapYesNo(data.nail_biting)
+                form.lipBiting = mapYesNo(data.lip_biting)
+                form.mouthBreathing = mapYesNo(data.mouth_breathing)
+
+                // Page 2
+                form.treatmentSuggestions = data.treatment_suggestions ?? ""
+                form.treatmentNotes = data.treatment_notes ?? ""
+
+                // Page 3
+                form.surgicalContraindications = data.surgical_contraindications ?? ""
+                form.teethIndicatedForExtraction = data.teeth_indicated_for_extraction ?? ""
+                form.impactedTeethWar = data.impacted_teeth_war ?? ""
+                form.needForOrthognathicSurgery = data.need_for_orthognathic_surgery ?? ""
+                form.typeOfOrthognathicCorrections = data.type_of_orthognathic_corrections ?? ""
+                form.growthOrSwellingPresent = data.growth_or_swelling_present ?? ""
+                form.page3TreatmentSuggestions = data.page3_treatment_suggestions ?? ""
+                form.page3Notes = data.page3_notes ?? ""
+
+                // Page 4
+                form.missingTeeth = data.missing_teeth ?? ""
+                form.edentulousness = data.edentulousness ?? ""
+                form.acpPdiClassification = data.acp_pdi_classification ?? ""
+                form.abutmentAdjunctTherapy = data.abutment_adjunct_therapy ?? ""
+                form.abutmentInadequateToothStructure = data.abutment_inadequate_tooth_structure ?? ""
+                form.occlusalEvaluation = data.occlusal_evaluation ?? ""
+                form.classIVVariant = data.class_iv_variant ?? ""
+                form.siebertsClassification = data.sieberts_classification ?? ""
+                form.fullMouthRehabRequired = data.full_mouth_rehab_required ?? ""
+
+                // Page 5
+                form.headShape = data.head_shape ?? ""
+                form.faceShape = data.face_shape ?? ""
+                form.archShape = data.arch_shape ?? ""
+                form.palatalVault = data.palatal_vault ?? ""
+                form.dentalMalocclusion = data.dental_malocclusion ?? ""
+                form.skeletalMalocclusion = data.skeletal_malocclusion ?? ""
+                form.chinProminence = data.chin_prominence ?? ""
+                form.nasolabialAngle = data.nasolabial_angle ?? ""
+                form.lipExamination = data.lip_examination ?? ""
+                form.maxillaFeatures = data.maxilla_features ?? ""
+                form.mandibleFeatures = data.mandible_features ?? ""
+                form.interarchRelation = data.interarch_relation ?? ""
+                form.individualToothVariations = data.individual_tooth_variations ?? ""
+
+                // Page 6
+                form.perioNotes = data.perio_notes ?? ""
+
+                // Page 7
+                form.facialForm = data.facial_form ?? ""
+                form.profileForm = data.profile_form ?? ""
+                form.salivaryGland = data.salivary_gland ?? ""
+                form.tmJoint = data.tm_joint ?? ""
+                form.cervicalLymphNodes = data.cervical_lymph_nodes ?? ""
+                form.others = data.others ?? ""
+
+                form.lip = data.lip ?? ""
+                form.gingiva = data.gingiva ?? ""
+                form.alveolarMucosa = data.alveolar_mucosa ?? ""
+                form.labialBuccalMucosa = data.labial_buccal_mucosa ?? ""
+                form.tongue = data.tongue ?? ""
+                form.floorOfMouth = data.floor_of_mouth ?? ""
+                form.palate = data.palate ?? ""
+                form.oroPharynx = data.oro_pharynx ?? ""
+
+                form.lingualFrenum = data.lingual_frenum ?? ""
+            }
+
+        } catch {
+            print("Draft load failed:", error.localizedDescription)
+        }
+    }
+}
+extension CaseFormData {
+    var missingRequiredFields: [String] {
+        var missing: [String] = []
+
+        func req(_ label: String, _ value: String) {
+            if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                missing.append(label)
+            }
+        }
+
+        req("Chief Complaint", chiefComplaint)
+        req("Presenting Illness", presentingIllness)
+        req("Missing Teeth", missingTeeth)
+        req("Head Shape", headShape)
+        req("Face Shape", faceShape)
+
+        return missing
+    }
+
+    var isComplete: Bool {
+        missingRequiredFields.isEmpty
+    }
+}

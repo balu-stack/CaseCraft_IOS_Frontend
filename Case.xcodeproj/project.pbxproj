@@ -264,6 +264,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Case/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = CaseCraft;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "We need microphone access to record your voice.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "We need speech recognition to fill the case form.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -304,6 +305,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Case/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = CaseCraft;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "We need microphone access to record your voice.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "We need speech recognition to fill the case form.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;

@@ -1,26 +1,20 @@
-//
-//  GeneratePatientIDView.swift
-//  Case
-//
-//  Created by SAIL L1 on 25/02/26.
-//
-
-
-// =======================================================
-// 5) GeneratePatientIDView.swift  (Create Patient + Generated ID UI)
-// =======================================================
-
 import SwiftUI
 
 struct GeneratePatientIDView: View {
 
     @State private var name = ""
     @State private var phone = ""
+    @State private var city = ""
+    @State private var state = ""
 
     @State private var isSaving = false
     @State private var createdId: String? = nil
     @State private var showAlert = false
     @State private var alertMsg = ""
+
+    private var clinicId: String {
+        ClinicSession.shared.clinicId
+    }
 
     var body: some View {
         ZStack {
@@ -35,19 +29,16 @@ struct GeneratePatientIDView: View {
                                 .font(.headline)
                                 .foregroundStyle(.white)
 
-                            TextField("Patient Name", text: $name)
+                            field("Patient Name", text: $name, keyboard: .default)
                                 .textInputAutocapitalization(.words)
-                                .padding(12)
-                                .background(.white.opacity(0.14))
-                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.18), lineWidth: 1))
-                                .clipShape(RoundedRectangle(cornerRadius: 14))
 
-                            TextField("Phone Number", text: $phone)
-                                .keyboardType(.phonePad)
-                                .padding(12)
-                                .background(.white.opacity(0.14))
-                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.18), lineWidth: 1))
-                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                            field("Phone Number", text: $phone, keyboard: .phonePad)
+
+                            field("City", text: $city, keyboard: .default)
+                                .textInputAutocapitalization(.words)
+
+                            field("State", text: $state, keyboard: .default)
+                                .textInputAutocapitalization(.words)
                         }
                     }
 
@@ -62,10 +53,12 @@ struct GeneratePatientIDView: View {
                                     Text(id)
                                         .font(.title3.bold())
                                         .foregroundStyle(.white)
+
                                     Spacer()
+
                                     Button {
                                         UIPasteboard.general.string = id
-                                        alertMsg = "Copied!"
+                                        alertMsg = "Patient ID copied"
                                         showAlert = true
                                     } label: {
                                         Image(systemName: "doc.on.doc")
@@ -83,10 +76,13 @@ struct GeneratePatientIDView: View {
                         createPatient()
                     } label: {
                         HStack(spacing: 10) {
-                            if isSaving { ProgressView().tint(.black) }
-                            else { Image(systemName: "checkmark.seal.fill") }
+                            if isSaving {
+                                ProgressView().tint(.black)
+                            } else {
+                                Image(systemName: "checkmark.seal.fill")
+                            }
 
-                            Text(isSaving ? "Saving…" : "Save & Generate ID")
+                            Text(isSaving ? "Saving..." : "Save & Generate ID")
                                 .fontWeight(.semibold)
                         }
                         .frame(maxWidth: .infinity)
@@ -114,18 +110,79 @@ struct GeneratePatientIDView: View {
     }
 
     private var canSave: Bool {
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        !phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !name.trimmed.isEmpty &&
+        !phoneDigits.isEmpty
+    }
+
+    private var phoneDigits: String {
+        phone.filter { $0.isNumber }
+    }
+
+    @ViewBuilder
+    private func field(_ placeholder: String,
+                       text: Binding<String>,
+                       keyboard: UIKeyboardType) -> some View {
+        TextField(placeholder, text: text)
+            .keyboardType(keyboard)
+            .padding(12)
+            .background(.white.opacity(0.14))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(.white.opacity(0.18), lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .foregroundStyle(.white)
+            .autocorrectionDisabled(true)
     }
 
     private func createPatient() {
+        let cid = clinicId.trimmed
+        guard !cid.isEmpty else {
+            alertMsg = "Clinic ID missing. Please login again."
+            showAlert = true
+            return
+        }
+
+        guard canSave else { return }
+
         isSaving = true
         createdId = nil
 
-        // TODO: call backend -> returns patient_id
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-            isSaving = false
-            createdId = "P-\(Int.random(in: 10000...99999))"
+        let req = CreatePatientRequest(
+            clinic_id: cid,
+            patient_name: name.trimmed,
+            phone_number: phoneDigits,
+            city: city.trimmed.isEmpty ? nil : city.trimmed,
+            state: state.trimmed.isEmpty ? nil : state.trimmed
+        )
+
+        Task {
+            do {
+                let res = try await PatientAPI.shared.createPatient(req: req)
+
+                await MainActor.run {
+                    isSaving = false
+                    alertMsg = res.message
+
+                    if res.status.lowercased() == "success" {
+                        createdId = res.patient_id
+                    }
+
+                    showAlert = true
+                }
+            } catch {
+                await MainActor.run {
+                    isSaving = false
+                    alertMsg = "Server error: \(error.localizedDescription)"
+                    showAlert = true
+                }
+            }
         }
+    }
+}
+
+private extension String {
+    var trimmed: String {
+        trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

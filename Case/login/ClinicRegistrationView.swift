@@ -1,35 +1,36 @@
-//
-//  ClinicRegistrationView.swift
-//  Case
-//
-//  Minimal + Better UI version
-//
-
 import SwiftUI
 
 struct ClinicRegistrationView: View {
 
-    // ✅ Minimal required fields
+    @EnvironmentObject private var appState: AppState
+
+    // Fields
     @State private var clinicName = ""
-    @State private var ownerName = ""
     @State private var phone = ""
     @State private var email = ""
+    @State private var address = ""
+    @State private var city = ""
+    @State private var state = ""
+    @State private var pincode = ""
 
-    enum Plan: String, CaseIterable {
-        case monthly = "Monthly"
-        case yearly = "Yearly"
-    }
-    @State private var selectedPlan: Plan = .monthly
+    @State private var password = ""
+    @State private var showPassword = false
 
     @State private var agree = false
     @State private var isSubmitting = false
+
     @State private var showAlert = false
     @State private var alertMsg = ""
 
+    // ✅ store result
+    @State private var lastStatus: String = ""
+    @State private var lastClinicId: String? = nil
+
     var body: some View {
+
         ZStack {
 
-            // Premium background (same theme)
+            // Background
             LinearGradient(
                 colors: [
                     Color(red: 24/255, green: 28/255, blue: 66/255),
@@ -41,198 +42,171 @@ struct ClinicRegistrationView: View {
             )
             .ignoresSafeArea()
 
-            Circle()
-                .fill(Color.white.opacity(0.08))
-                .frame(width: 260, height: 260)
-                .blur(radius: 60)
-                .offset(x: -120, y: -220)
+            VStack(spacing: 0) {
 
-            Circle()
-                .fill(Color.cyan.opacity(0.12))
-                .frame(width: 220, height: 220)
-                .blur(radius: 70)
-                .offset(x: 140, y: 260)
-
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 18) {
-
-                    // Header
-                    VStack(spacing: 10) {
-                        ZStack {
-                            Circle()
-                                .fill(.white.opacity(0.18))
-                                .frame(width: 90, height: 90)
-
-                            Image(systemName: "building.2.crop.circle")
-                                .font(.system(size: 36, weight: .semibold))
-                                .foregroundColor(.white)
+                // Top row: Back button (fixed)
+                HStack {
+                    Button {
+                        appState.screen = .landing
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "chevron.left")
+                                .font(.subheadline.weight(.semibold))
+                            Text("Back")
+                                .font(.subheadline.weight(.semibold))
                         }
-
-                        Text("Register Clinic")
-                            .font(.system(size: 30, weight: .bold, design: .rounded))
-                            .foregroundColor(.white)
-
-                        Text("Enter basic details and complete payment to activate your Clinic ID.")
-                            .font(.subheadline)
-                            .foregroundColor(.white.opacity(0.85))
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 12)
+                        .foregroundColor(.white.opacity(0.95))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(.white.opacity(0.16))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(.white.opacity(0.22), lineWidth: 1)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    .padding(.top, 18)
+                    .buttonStyle(.plain)
 
-                    // Card
-                    VStack(spacing: 14) {
+                    Spacer()
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 12)
 
-                        // Minimal fields
-                        glassField(icon: "cross.case.fill", placeholder: "Clinic Name", text: $clinicName)
-                        glassField(icon: "person.fill", placeholder: "Owner / Manager Name", text: $ownerName)
-                        glassField(icon: "phone.fill", placeholder: "Phone Number", text: $phone, keyboard: .phonePad, autocap: .never)
-                        glassField(icon: "envelope.fill", placeholder: "Clinic Email (OTP & receipts)", text: $email, keyboard: .emailAddress, autocap: .never)
+                Spacer(minLength: 10)
 
-                        // Plan (clean segmented look)
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Choose Plan")
-                                .font(.headline)
+                // Center icon
+                ZStack {
+                    Circle()
+                        .fill(.white.opacity(0.18))
+                        .frame(width: 74, height: 74)
+
+                    Image(systemName: "building.2.crop.circle")
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundColor(.white)
+                }
+                .padding(.top, 6)
+
+                Text("Enter clinic details. Clinic ID will be generated automatically.")
+                    .font(.footnote)
+                    .foregroundColor(.white.opacity(0.85))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 22)
+                    .padding(.top, 10)
+
+                // Card (fixed)
+                VStack(spacing: 12) {
+
+                    glassField(icon: "cross.case.fill", placeholder: "Clinic Name", text: $clinicName)
+                    glassField(icon: "phone.fill", placeholder: "Clinic Phone", text: $phone, keyboard: .phonePad)
+                    glassField(icon: "envelope.fill", placeholder: "Clinic Email", text: $email, keyboard: .emailAddress)
+
+                    glassField(icon: "location.fill", placeholder: "Address", text: $address)
+                    glassField(icon: "building.2.fill", placeholder: "City", text: $city)
+                    glassField(icon: "map.fill", placeholder: "State", text: $state)
+                    glassField(icon: "number.circle.fill", placeholder: "Pincode", text: $pincode, keyboard: .numberPad)
+
+                    passwordField
+
+                    // Terms row
+                    Button {
+                        agree.toggle()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: agree ? "checkmark.square.fill" : "square")
                                 .foregroundColor(.white.opacity(0.95))
 
-                            HStack(spacing: 10) {
-                                ForEach(Plan.allCases, id: \.self) { plan in
-                                    Button {
-                                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                                            selectedPlan = plan
-                                        }
-                                    } label: {
-                                        Text(plan.rawValue)
-                                            .font(.subheadline)
-                                            .fontWeight(.semibold)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 12)
-                                            .foregroundColor(selectedPlan == plan ? .black : .white)
-                                            .background(selectedPlan == plan ? .white : .white.opacity(0.14))
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                                    .stroke(.white.opacity(selectedPlan == plan ? 0 : 0.25), lineWidth: 1)
-                                            )
-                                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
+                            Text("I agree to the Terms & Privacy Policy")
+                                .font(.caption)
+                                .foregroundColor(.white.opacity(0.9))
 
-                            Text(selectedPlan == .monthly
-                                 ? "Monthly billing. Cancel anytime."
-                                 : "Yearly billing. Best value.")
-                            .font(.footnote)
-                            .foregroundColor(.white.opacity(0.8))
+                            Spacer()
                         }
-                        .padding(.top, 6)
-
-                        // Terms
-                        Button {
-                            agree.toggle()
-                        } label: {
-                            HStack(alignment: .top, spacing: 10) {
-                                Image(systemName: agree ? "checkmark.square.fill" : "square")
-                                    .foregroundColor(.white)
-
-                                Text("I agree to the Terms & Privacy Policy")
-                                    .font(.footnote)
-                                    .foregroundColor(.white.opacity(0.9))
-
-                                Spacer()
-                            }
-                            .padding(.top, 4)
-                        }
-                        .buttonStyle(.plain)
-
-                        // Submit
-                        Button {
-                            submitRegistration()
-                        } label: {
-                            HStack(spacing: 10) {
-                                if isSubmitting {
-                                    ProgressView().tint(.black)
-                                } else {
-                                    Image(systemName: "checkmark.seal.fill")
-                                }
-
-                                Text("Register & Pay")
-                                    .fontWeight(.semibold)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
-                            .background(.white)
-                            .foregroundColor(.black)
-                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                            .shadow(color: .black.opacity(0.2), radius: 20, x: 0, y: 12)
-                        }
-                        .disabled(!isValid || isSubmitting)
-                        .opacity(!isValid ? 0.7 : 1)
-
-                        Text("After payment, your Clinic ID will be generated and emailed.")
-                            .font(.caption)
-                            .foregroundColor(.white.opacity(0.8))
-                            .multilineTextAlignment(.center)
-                            .padding(.top, 2)
+                        .padding(.top, 2)
                     }
-                    .padding(18)
-                    .background(.white.opacity(0.16))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .stroke(.white.opacity(0.22), lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .padding(.horizontal, 18)
+                    .buttonStyle(.plain)
 
-                    Color.clear.frame(height: 24)
+                    // Register button
+                    Button {
+                        submitRegistration()
+                    } label: {
+                        HStack(spacing: 10) {
+                            if isSubmitting {
+                                ProgressView().tint(.black)
+                            } else {
+                                Image(systemName: "checkmark.seal.fill")
+                            }
+
+                            Text(isSubmitting ? "Registering..." : "Register")
+                                .fontWeight(.semibold)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(.white)
+                        .foregroundColor(.black)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    .disabled(!isValid || isSubmitting)
+                    .opacity(!isValid ? 0.7 : 1.0)
+
                 }
-                .frame(maxWidth: .infinity, alignment: .top)
-                .padding(.bottom, 80)
+                .padding(16)
+                .background(.white.opacity(0.16))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .stroke(.white.opacity(0.22), lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .padding(.horizontal, 18)
+                .padding(.top, 12)
+
+                Spacer()
             }
-            .scrollDismissesKeyboard(.interactively)
-            .ignoresSafeArea(.keyboard, edges: .bottom)
         }
-        .navigationTitle("Register Clinic")
         .alert("CaseCraft", isPresented: $showAlert) {
-            Button("OK", role: .cancel) {}
+            Button("OK") {
+                // ✅ on success, go back to landing
+                if lastStatus == "success" {
+                    appState.screen = .landing
+                }
+            }
         } message: {
             Text(alertMsg)
         }
     }
 
-    // MARK: - Validation (minimal)
-    private var isValid: Bool {
-        !clinicName.trimmed.isEmpty &&
-        !ownerName.trimmed.isEmpty &&
-        phone.trimmed.count >= 10 &&
-        email.trimmed.contains("@") &&
-        agree
-    }
+    // MARK: - Password Field
+    private var passwordField: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "lock.fill")
+                .foregroundColor(.white.opacity(0.9))
 
-    private func submitRegistration() {
-        guard isValid else { return }
-        isSubmitting = true
+            Group {
+                if showPassword {
+                    TextField("Create Password", text: $password)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+                } else {
+                    SecureField("Create Password", text: $password)
+                }
+            }
+            .foregroundColor(.white)
 
-        // TODO:
-        // 1) POST clinicName, ownerName, phone, email, selectedPlan to PHP
-        // 2) Create payment order (Razorpay/Juspay)
-        // 3) Open payment sheet
-        // 4) Verify payment -> generate Clinic ID -> email
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-            isSubmitting = false
-            alertMsg = "Details submitted. Next step: Payment gateway integration."
-            showAlert = true
+            Button {
+                showPassword.toggle()
+            } label: {
+                Image(systemName: showPassword ? "eye.slash.fill" : "eye.fill")
+                    .foregroundColor(.white.opacity(0.85))
+            }
         }
+        .modifier(GlassInputStyle())
     }
 
-    // MARK: - Field UI
+    // MARK: - Glass Field
     private func glassField(
         icon: String,
         placeholder: String,
         text: Binding<String>,
-        keyboard: UIKeyboardType = .default,
-        autocap: TextInputAutocapitalization = .words
+        keyboard: UIKeyboardType = .default
     ) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
@@ -240,24 +214,117 @@ struct ClinicRegistrationView: View {
 
             TextField(placeholder, text: text)
                 .keyboardType(keyboard)
-                .textInputAutocapitalization(autocap)
+                .textInputAutocapitalization(.never)
                 .autocorrectionDisabled(true)
                 .foregroundColor(.white)
         }
-        .padding()
-        .background(.white.opacity(0.14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(.white.opacity(0.22), lineWidth: 1)
+        .modifier(GlassInputStyle())
+    }
+
+    // MARK: - Validation
+    private var isValid: Bool {
+        !clinicName.trimmed.isEmpty &&
+        phoneDigits.count >= 10 &&
+        email.trimmed.contains("@") &&
+        !city.trimmed.isEmpty &&
+        !state.trimmed.isEmpty &&
+        pincode.trimmed.count >= 5 &&
+        password.trimmed.count >= 6 &&
+        agree
+    }
+
+    private var phoneDigits: String {
+        phone.filter { $0.isNumber }
+    }
+
+    // MARK: - Submit
+    private func submitRegistration() {
+        guard isValid else { return }
+
+        isSubmitting = true
+        lastStatus = ""
+        lastClinicId = nil
+
+        let req = ClinicRegisterRequest(
+            clinic_name: clinicName.trimmed,
+            clinic_phone: phoneDigits,
+            clinic_email: email.trimmed.lowercased(),
+            address: address.trimmed,
+            city: city.trimmed,
+            state: state.trimmed,
+            pincode: pincode.trimmed,
+            password: password.trimmed
         )
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+        Task {
+            do {
+                let res = try await ClinicAPI.shared.registerClinic(req: req)
+
+                await MainActor.run {
+                    isSubmitting = false
+
+                    lastStatus = res.status.lowercased()
+                    lastClinicId = res.clinicId
+
+                    if lastStatus == "success" {
+                        alertMsg = "\(res.message)\n\nYour Clinic ID:\n\(res.clinicId ?? "-")"
+                    } else {
+                        alertMsg = res.message.isEmpty ? "Clinic already exists" : res.message
+                    }
+
+                    showAlert = true
+                }
+
+            } catch {
+                await MainActor.run {
+                    isSubmitting = false
+                    lastStatus = "fail"
+                    alertMsg = "Error: \(error.localizedDescription)"
+                    showAlert = true
+                }
+            }
+        }
     }
 }
 
-extension String {
+// MARK: - Glass Style
+private struct GlassInputStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding()
+            .background(.white.opacity(0.14))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(.white.opacity(0.22), lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+// MARK: - Helpers
+private extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
-#Preview {
-    NavigationStack { ClinicRegistrationView() }
+// MARK: - API Models
+struct ClinicRegisterRequest: Codable {
+    let clinic_name: String
+    let clinic_phone: String
+    let clinic_email: String
+    let address: String
+    let city: String
+    let state: String
+    let pincode: String
+    let password: String
+}
+
+struct ClinicRegisterResponse: Codable {
+    let status: String
+    let message: String
+    let clinicId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case status, message
+        case clinicId = "clinic_id"
+    }
 }
