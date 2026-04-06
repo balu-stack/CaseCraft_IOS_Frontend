@@ -33,6 +33,7 @@ extension CaseFormData {
             // Page 2
             treatment_suggestions: treatmentSuggestions.nilIfEmpty,
             treatment_notes: treatmentNotes.nilIfEmpty,
+            dental_status: (try? String(data: JSONEncoder().encode(dentalStatus), encoding: .utf8))?.nilIfEmpty,
 
             // Page 3
             surgical_contraindications: surgicalContraindications.nilIfEmpty,
@@ -72,6 +73,7 @@ extension CaseFormData {
 
             // Page 6
             perio_notes: perioNotes.nilIfEmpty,
+            perio_chart: (try? String(data: JSONEncoder().encode(perioChart), encoding: .utf8))?.nilIfEmpty,
 
             // Page 7
             facial_form: facialForm.nilIfEmpty,

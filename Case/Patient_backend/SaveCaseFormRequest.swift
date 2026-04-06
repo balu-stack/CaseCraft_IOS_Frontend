@@ -31,6 +31,7 @@ struct SaveCaseFormRequest: Codable {
     // Page 2
     let treatment_suggestions: String?
     let treatment_notes: String?
+    let dental_status: String?
 
     // Page 3
     let surgical_contraindications: String?
@@ -70,6 +71,7 @@ struct SaveCaseFormRequest: Codable {
 
     // Page 6
     let perio_notes: String?
+    let perio_chart: String?
 
     // Page 7
     let facial_form: String?

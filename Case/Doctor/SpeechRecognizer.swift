@@ -81,13 +81,13 @@ final class SpeechRecognizer: ObservableObject {
             task = recognizer?.recognitionTask(with: newRequest) { [weak self] result, error in
                 guard let self else { return }
 
-                if let result {
-                    self.transcript = result.bestTranscription.formattedString
-                }
+                Task { @MainActor in
+                    if let result {
+                        self.transcript = result.bestTranscription.formattedString
+                    }
 
-                if let error {
-                    self.errorMessage = "Speech recognition failed: \(error.localizedDescription)"
-                    Task { @MainActor in
+                    if let error {
+                        self.errorMessage = "Speech recognition failed: \(error.localizedDescription)"
                         await self.stop()
                     }
                 }

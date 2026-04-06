@@ -23,6 +23,7 @@ final class CaseFormData: ObservableObject {
     // Page 2: Dental Status + Treatment/Notes
     @Published var treatmentSuggestions = ""
     @Published var treatmentNotes = ""
+    @Published var dentalStatus: [String: String] = [:]
 
     // Page 3: Surgical / Extraction / WAR / Ortho
     @Published var surgicalContraindications = ""
@@ -62,6 +63,7 @@ final class CaseFormData: ObservableObject {
 
     // Page 6
     @Published var perioNotes = ""
+    @Published var perioChart: [String: PerioMetrics] = [:]
 
     // Page 7
     @Published var facialForm = ""
@@ -119,13 +121,14 @@ enum EntryMode { case manual, speech }
 
 struct ManualCaseFlowView: View {
     
-    @EnvironmentObject private var form: CaseFormData
+    @StateObject private var form = CaseFormData()
     @State private var showMissingAlert = false
     @State private var missingFields: [String] = []
     @State private var goToReview = false
     @State private var autoSaveTask: Task<Void, Never>? = nil
     @State private var lastSavedAt: Date? = nil
     @State private var didLoadDraft = false
+    @State private var enableAutoSave = false
 
     let patientId: String
     
@@ -162,14 +165,18 @@ struct ManualCaseFlowView: View {
             pageContent
             navBar
         }
+        .environmentObject(form)
         .navigationTitle("Manual • \(page.title)")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             guard !didLoadDraft else { return }
             didLoadDraft = true
             await loadDraft()
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            await MainActor.run { enableAutoSave = true }
         }
         .onChange(of: autoSaveTrigger) {
+            guard enableAutoSave else { return }
             autoSaveDraft()
         }
         .onDisappear {
@@ -235,6 +242,7 @@ struct ManualCaseFlowView: View {
 
             form.treatmentSuggestions,
             form.treatmentNotes,
+            String(describing: form.dentalStatus),
 
             form.surgicalContraindications,
             form.teethIndicatedForExtraction,
@@ -270,6 +278,7 @@ struct ManualCaseFlowView: View {
             form.individualToothVariations,
 
             form.perioNotes,
+            String(describing: form.perioChart),
 
             form.facialForm,
             form.profileForm,
@@ -499,6 +508,9 @@ struct ManualCaseFlowView: View {
                 // Page 2
                 form.treatmentSuggestions = data.treatment_suggestions ?? ""
                 form.treatmentNotes = data.treatment_notes ?? ""
+                if let dsStr = data.dental_status, let dsData = dsStr.data(using: .utf8) {
+                    form.dentalStatus = (try? JSONDecoder().decode([String: String].self, from: dsData)) ?? [:]
+                }
 
                 // Page 3
                 form.surgicalContraindications = data.surgical_contraindications ?? ""
@@ -538,6 +550,9 @@ struct ManualCaseFlowView: View {
 
                 // Page 6
                 form.perioNotes = data.perio_notes ?? ""
+                if let psStr = data.perio_chart, let psData = psStr.data(using: .utf8) {
+                    form.perioChart = (try? JSONDecoder().decode([String: PerioMetrics].self, from: psData)) ?? [:]
+                }
 
                 // Page 7
                 form.facialForm = data.facial_form ?? ""
@@ -557,6 +572,30 @@ struct ManualCaseFlowView: View {
                 form.oroPharynx = data.oro_pharynx ?? ""
 
                 form.lingualFrenum = data.lingual_frenum ?? ""
+
+                func mapFrenum(_ value: String?) -> FrenumClass {
+                    let v = (value ?? "")
+                        .lowercased()
+                        .replacingOccurrences(of: " ", with: "")
+
+                    switch v {
+                    case "classi", "class1":
+                        return .classI
+                    case "classii", "class2":
+                        return .classII
+                    case "classiii", "class3":
+                        return .classIII
+                    default:
+                        return .classI
+                    }
+                }
+
+                form.labialFrenumUpper = mapFrenum(data.labial_frenum_upper)
+                form.labialFrenumLower = mapFrenum(data.labial_frenum_lower)
+                form.buccalFrenumUpperLeft = mapFrenum(data.buccal_frenum_upper_left)
+                form.buccalFrenumUpperRight = mapFrenum(data.buccal_frenum_upper_right)
+                form.buccalFrenumLowerLeft = mapFrenum(data.buccal_frenum_lower_left)
+                form.buccalFrenumLowerRight = mapFrenum(data.buccal_frenum_lower_right)
             }
 
         } catch {
@@ -586,4 +625,12 @@ extension CaseFormData {
     var isComplete: Bool {
         missingRequiredFields.isEmpty
     }
+}
+
+struct PerioMetrics: Codable, Equatable {
+    var fur: String = ""
+    var mob: String = ""
+    var bop: String = ""
+    var cal: String = ""
+    var pd: String = ""
 }

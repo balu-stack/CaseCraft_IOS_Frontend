@@ -97,6 +97,9 @@ struct ClinicPatientsView: View {
         .task {
             await loadPatients()
         }
+        .onAppear {
+            Task { await loadPatients() }
+        }
         .alert("CaseCraft", isPresented: $showAlert) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -198,9 +201,14 @@ struct ClinicPatientsView: View {
 
 struct ClinicPatientDetailView: View {
     let patient: ClinicPatient
+
+    @Environment(\.dismiss) private var dismiss
+
     @State private var showDelete = false
     @State private var showAlert = false
     @State private var alertMsg = ""
+    @State private var isDeleting = false
+    @State private var deleteSuccess = false
 
     var body: some View {
         ZStack {
@@ -249,14 +257,24 @@ struct ClinicPatientDetailView: View {
                 Button(role: .destructive) {
                     showDelete = true
                 } label: {
-                    Text("Delete Patient")
-                        .fontWeight(.semibold)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(.red.opacity(0.22))
-                        .foregroundStyle(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    HStack {
+                        if isDeleting {
+                            ProgressView()
+                                .tint(.white)
+                        } else {
+                            Image(systemName: "trash.fill")
+                        }
+
+                        Text(isDeleting ? "Deleting..." : "Delete Patient")
+                            .fontWeight(.semibold)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(.red.opacity(0.22))
+                    .foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
+                .disabled(isDeleting)
 
                 Spacer()
             }
@@ -265,15 +283,45 @@ struct ClinicPatientDetailView: View {
         .navigationTitle("Patient")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Delete patient?", isPresented: $showDelete) {
-            Button("Delete", role: .destructive) { }
+            Button("Delete", role: .destructive) {
+                deletePatient()
+            }
             Button("Cancel", role: .cancel) { }
         } message: {
             Text("This will remove the patient from your clinic database.")
         }
         .alert("CaseCraft", isPresented: $showAlert) {
-            Button("OK", role: .cancel) {}
+            Button("OK") {
+                if deleteSuccess {
+                    dismiss()
+                }
+            }
         } message: {
             Text(alertMsg)
+        }
+    }
+
+    private func deletePatient() {
+        isDeleting = true
+
+        Task {
+            do {
+                let res = try await PatientAPI.shared.deletePatient(patientId: patient.id)
+
+                await MainActor.run {
+                    isDeleting = false
+                    alertMsg = res.message
+                    deleteSuccess = res.status.lowercased() == "success"
+                    showAlert = true
+                }
+            } catch {
+                await MainActor.run {
+                    isDeleting = false
+                    deleteSuccess = false
+                    alertMsg = "Failed to delete patient: \(error.localizedDescription)"
+                    showAlert = true
+                }
+            }
         }
     }
 }

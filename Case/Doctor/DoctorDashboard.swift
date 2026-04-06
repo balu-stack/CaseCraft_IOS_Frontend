@@ -147,23 +147,38 @@ struct DoctorDashboardRootView: View {
 struct HomeView: View {
     @EnvironmentObject private var appState: AppState
 
-    @State private var recent: [CaseItem] = []
+    @State private var allCases: [CaseItem] = []   // ✅ ALL DATA
+    @State private var recent: [CaseItem] = []     // ✅ ONLY UI (TOP 5)
+
     @State private var isLoading = false
     @State private var errorMessage = ""
     @State private var animateTip = false
-    @StateObject private var caseForm = CaseFormData()
 
-    private let floatingMessages = [
-        "3 active records need follow-up",
-        "Review today’s completed documentation",
-        "Speech entry works best on real device",
-        "Keep drafts updated before final submit"
-    ]
+    private var floatingMessages: [String] {
+        [
+            "\(totalPending) active records need follow-up",
+            "Review today’s completed documentation",
+            "Speech entry works best on real device",
+            "Keep drafts updated before final submit"
+        ]
+    }
     @State private var currentMessageIndex = 0
 
-    private var totalCompleted: Int { recent.filter { $0.status == .completed }.count }
-    private var totalPending: Int { recent.filter { $0.status == .pending || $0.status == .inProgress || $0.status == .inDraft }.count }
-    private var totalCases: Int { recent.count }
+    // ✅ FIXED COUNTS (USE allCases)
+    private var totalCompleted: Int {
+        allCases.filter { $0.status == .completed }.count
+    }
+
+    private var totalPending: Int {
+        allCases.filter {
+            $0.status == .pending ||
+            $0.status == .inProgress
+        }.count
+    }
+
+    private var totalCases: Int {
+        allCases.count
+    }
 
     var body: some View {
         ZStack {
@@ -193,6 +208,8 @@ struct HomeView: View {
         }
     }
 
+    // MARK: - UI
+
     private var hospitalBackground: some View {
         LinearGradient(
             colors: [
@@ -203,113 +220,51 @@ struct HomeView: View {
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
-        .overlay(
-            ZStack {
-                Circle()
-                    .fill(Color.cyan.opacity(0.10))
-                    .frame(width: 220, height: 220)
-                    .blur(radius: 60)
-                    .offset(x: -120, y: -220)
-
-                Circle()
-                    .fill(Color.white.opacity(0.06))
-                    .frame(width: 180, height: 180)
-                    .blur(radius: 50)
-                    .offset(x: 150, y: 260)
-
-                RoundedRectangle(cornerRadius: 80)
-                    .fill(Color.blue.opacity(0.06))
-                    .frame(width: 260, height: 260)
-                    .blur(radius: 60)
-                    .offset(x: 120, y: -180)
-            }
-        )
         .ignoresSafeArea()
     }
 
     private var compactHeader: some View {
-        HStack(alignment: .center) {
+        HStack {
             VStack(alignment: .leading, spacing: 4) {
                 Text("CaseCraft")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.72))
 
                 Text("Doctor Workspace")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(.system(size: 28, weight: .bold))
                     .foregroundStyle(.white)
 
-                Text(appState.doctorId.isEmpty ? "Hospital records dashboard" : appState.doctorId)
-                    .font(.subheadline)
+                Text(appState.doctorId.isEmpty ? "Dashboard" : appState.doctorId)
                     .foregroundStyle(.white.opacity(0.68))
             }
-
             Spacer()
-
-            ZStack {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(.white.opacity(0.12))
-                    .frame(width: 56, height: 56)
-
-                Image(systemName: "cross.case.fill")
-                    .font(.system(size: 24, weight: .bold))
-                    .foregroundStyle(.white)
-            }
         }
     }
 
     private var floatingInsightCard: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.cyan.opacity(0.95), Color.blue.opacity(0.75)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 42, height: 42)
-
-                Image(systemName: "sparkles")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(.white)
-            }
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Doctor Tip")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.70))
-
-                Text(floatingMessages[currentMessageIndex])
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-            }
-
+        HStack {
+            Text(floatingMessages[currentMessageIndex])
+                .foregroundStyle(.white)
             Spacer()
         }
-        .padding(14)
-        .background(.white.opacity(0.10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(.white.opacity(0.12), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .offset(y: animateTip ? -4 : 4)
-        .animation(.easeInOut(duration: 2).repeatForever(autoreverses: true), value: animateTip)
-        .onAppear {
-            animateTip = true
-        }
+        .padding()
+        .background(.white.opacity(0.1))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .onAppear { animateTip = true }
     }
 
     private var statsGrid: some View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+
             StatCard(title: "Total Cases", value: "\(totalCases)", icon: "doc.text.fill", tint: .cyan)
+
             StatCard(title: "Completed", value: "\(totalCompleted)", icon: "checkmark.seal.fill", tint: .green)
+
             StatCard(title: "Pending", value: "\(totalPending)", icon: "clock.fill", tint: .orange)
+
             StatCard(
                 title: "In Draft",
-                value: "\(recent.filter { $0.status == .inDraft }.count)",
+                value: "\(allCases.filter { $0.status == .inDraft }.count)",
                 icon: "square.and.pencil",
                 tint: .blue
             )
@@ -318,58 +273,38 @@ struct HomeView: View {
 
     private var recentCasesSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Recent Cases")
-                    .font(.title3.bold())
-                    .foregroundStyle(.white)
 
-                Text("Latest patient documentation records")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.68))
-            }
+            Text("Recent Cases")
+                .font(.title3.bold())
+                .foregroundStyle(.white)
 
             if isLoading {
-                VStack(spacing: 12) {
-                    ProgressView()
-                        .tint(.white)
-
-                    Text("Loading recent cases...")
-                        .foregroundStyle(.white.opacity(0.72))
-                        .font(.subheadline)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 12)
+                ProgressView().tint(.white)
 
             } else if !errorMessage.isEmpty {
-                Text(errorMessage)
-                    .foregroundStyle(.red)
-                    .font(.subheadline)
+                Text(errorMessage).foregroundStyle(.red)
 
             } else if recent.isEmpty {
                 Text("No cases found.")
-                    .foregroundStyle(.white.opacity(0.72))
-                    .font(.subheadline)
-                    .padding(.top, 6)
+                    .foregroundStyle(.white.opacity(0.7))
 
             } else {
                 VStack(spacing: 12) {
-                    ForEach(Array(recent.prefix(5))) { item in
+                    ForEach(recent) { item in
                         NavigationLink {
                             destinationView(for: item)
                         } label: {
                             CaseRow(item: item)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
         }
     }
 
-    private func destinationView(for item: CaseItem) -> some View {
+    // MARK: - NAVIGATION
 
-        CaseSession.shared.caseId = item.caseId
-        CaseSession.shared.patientId = item.patientId
+    private func destinationView(for item: CaseItem) -> some View {
 
         let mode = item.entryMode
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -378,25 +313,37 @@ struct HomeView: View {
         if item.status == .completed {
             return AnyView(
                 CaseReportView(item: item)
+                    .onAppear {
+                        CaseSession.shared.caseId = item.caseId
+                        CaseSession.shared.patientId = item.patientId
+                    }
             )
         }
 
         if mode == "speech" {
             return AnyView(
                 SpeechCaseFlowView(patientId: item.patientId)
-                    .environmentObject(caseForm)
+                    .onAppear {
+                        CaseSession.shared.caseId = item.caseId
+                        CaseSession.shared.patientId = item.patientId
+                    }
             )
         }
 
         return AnyView(
             ManualCaseFlowView(patientId: item.patientId)
-                .environmentObject(caseForm)
+                .onAppear {
+                    CaseSession.shared.caseId = item.caseId
+                    CaseSession.shared.patientId = item.patientId
+                }
         )
     }
 
+    // MARK: - LOGIC
+
     private func startFloatingMessages() {
         Timer.scheduledTimer(withTimeInterval: 3.2, repeats: true) { _ in
-            withAnimation(.easeInOut(duration: 0.35)) {
+            withAnimation {
                 currentMessageIndex = (currentMessageIndex + 1) % floatingMessages.count
             }
         }
@@ -427,9 +374,11 @@ struct HomeView: View {
             }
 
             await MainActor.run {
-                recent = mapped
+                allCases = mapped
+                recent = Array(mapped.prefix(5))   // ✅ ONLY 5 FOR UI
                 isLoading = false
             }
+
         } catch {
             await MainActor.run {
                 errorMessage = "Failed to load cases"
@@ -449,7 +398,6 @@ struct AllCasesView: View {
     @State private var filter: CaseStatus? = nil
     @State private var isLoading = false
     @State private var errorMessage = ""
-    @StateObject private var caseForm = CaseFormData()
 
     private var filtered: [CaseItem] {
         allCases.filter { item in
@@ -533,27 +481,37 @@ struct AllCasesView: View {
     }
 
     private func destinationView(for item: CaseItem) -> some View {
-        CaseSession.shared.caseId = item.caseId
-        CaseSession.shared.patientId = item.patientId
 
-        let mode = item.entryMode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let mode = item.entryMode
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
 
         if item.status == .completed {
             return AnyView(
                 CaseReportView(item: item)
+                    .onAppear {
+                        CaseSession.shared.caseId = item.caseId
+                        CaseSession.shared.patientId = item.patientId
+                    }
             )
         }
 
         if mode == "speech" {
             return AnyView(
                 SpeechCaseFlowView(patientId: item.patientId)
-                    .environmentObject(caseForm)
+                    .onAppear {
+                        CaseSession.shared.caseId = item.caseId
+                        CaseSession.shared.patientId = item.patientId
+                    }
             )
         }
 
         return AnyView(
             ManualCaseFlowView(patientId: item.patientId)
-                .environmentObject(caseForm)
+                .onAppear {
+                    CaseSession.shared.caseId = item.caseId
+                    CaseSession.shared.patientId = item.patientId
+                }
         )
     }
 
@@ -592,7 +550,7 @@ struct AllCasesView: View {
                     filter = nil
                 }
 
-                ForEach(CaseStatus.allCases) { st in
+                ForEach(CaseStatus.allCases.filter { $0 != .pending }) { st in
                     premiumFilterChip(title: st.rawValue, isSelected: filter == st) {
                         filter = st
                     }
@@ -793,7 +751,6 @@ struct StartDocumentationView: View {
     @State private var selectedMode: EntryMode = .manual
 
     @State private var goNext = false
-    @StateObject private var caseForm = CaseFormData()
 
     var body: some View {
         ZStack {
@@ -902,7 +859,6 @@ struct StartDocumentationView: View {
                 patientId: patientId,
                 mode: selectedMode == .manual ? .manual : .speech
             )
-            .environmentObject(caseForm)
         }
         .alert("CaseCraft", isPresented: $showAlert) {
             Button("OK", role: .cancel) {}
@@ -1266,8 +1222,6 @@ struct DoctorCasePagesContainerView: View {
 
     let patientId: String
     let mode: EntryMode
-
-    @EnvironmentObject private var form: CaseFormData
 
     var body: some View {
         Group {

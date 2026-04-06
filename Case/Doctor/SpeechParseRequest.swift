@@ -107,7 +107,6 @@ final class SpeechParserAPI {
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = 180
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(
             SpeechParseRequest(transcript: trimmedText)
@@ -116,7 +115,12 @@ final class SpeechParserAPI {
         print("Sending transcript to:", url.absoluteString)
         print("Transcript:", trimmedText)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 300 // 5 minutes
+        config.timeoutIntervalForResource = 300
+        let session = URLSession(configuration: config)
+
+        let (data, response) = try await session.data(for: request)
 
         guard let http = response as? HTTPURLResponse else {
             throw NSError(

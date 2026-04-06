@@ -5,8 +5,8 @@ struct DoctorLoginView: View {
     @EnvironmentObject private var appState: AppState
     @State private var path = NavigationPath()
 
-    @State private var doctorId = "DRB60A696167"
-    @State private var password = "balu@123"
+    @State private var doctorId = "DRB60A683622"
+    @State private var password = "Balu@123"
     @State private var showPassword = false
 
     @State private var isLoggingIn = false

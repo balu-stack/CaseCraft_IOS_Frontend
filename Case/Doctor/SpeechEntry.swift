@@ -10,7 +10,7 @@ import SwiftUI
 struct SpeechCaseFlowView: View {
 
     let patientId: String
-    @EnvironmentObject private var form: CaseFormData
+    @StateObject private var form = CaseFormData()
     @StateObject private var asr = SpeechRecognizer()
 
     enum SpeechPage: String, CaseIterable, Identifiable {
@@ -166,6 +166,7 @@ struct SpeechCaseFlowView: View {
             }
             .padding(16)
         }
+        .environmentObject(form)
         .navigationTitle("Speech")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -487,6 +488,9 @@ struct SpeechCaseFlowView: View {
 
                 form.treatmentSuggestions = data.treatment_suggestions ?? ""
                 form.treatmentNotes = data.treatment_notes ?? ""
+                if let dsStr = data.dental_status, let dsData = dsStr.data(using: .utf8) {
+                    form.dentalStatus = (try? JSONDecoder().decode([String: String].self, from: dsData)) ?? [:]
+                }
 
                 form.surgicalContraindications = data.surgical_contraindications ?? ""
                 form.teethIndicatedForExtraction = data.teeth_indicated_for_extraction ?? ""
@@ -522,6 +526,9 @@ struct SpeechCaseFlowView: View {
                 form.individualToothVariations = data.individual_tooth_variations ?? ""
 
                 form.perioNotes = data.perio_notes ?? ""
+                if let psStr = data.perio_chart, let psData = psStr.data(using: .utf8) {
+                    form.perioChart = (try? JSONDecoder().decode([String: PerioMetrics].self, from: psData)) ?? [:]
+                }
 
                 form.facialForm = data.facial_form ?? ""
                 form.profileForm = data.profile_form ?? ""
@@ -736,11 +743,25 @@ struct DentalStatusPage: View {
                 if let selected = selectedToothIndex {
                     if selected.arch == "upper" {
                         upperTeeth[selected.index].condition = condition
+                        form.dentalStatus[upperTeeth[selected.index].number] = condition.rawValue
                     } else {
                         lowerTeeth[selected.index].condition = condition
+                        form.dentalStatus[lowerTeeth[selected.index].number] = condition.rawValue
                     }
                 }
                 showConditionPicker = false
+            }
+        }
+        .onAppear {
+            for i in upperTeeth.indices {
+                if let raw = form.dentalStatus[upperTeeth[i].number], let cond = ToothCondition(rawValue: raw) {
+                    upperTeeth[i].condition = cond
+                }
+            }
+            for i in lowerTeeth.indices {
+                if let raw = form.dentalStatus[lowerTeeth[i].number], let cond = ToothCondition(rawValue: raw) {
+                    lowerTeeth[i].condition = cond
+                }
             }
         }
     }
@@ -811,7 +832,8 @@ struct PeriodontalChartPage: View {
 
     @EnvironmentObject private var form: CaseFormData
 
-    private let teeth = ["18","17","16","15","14","13","12","11","21","22","23","24","25","26","27","28"]
+    private let upperTeeth = ["18","17","16","15","14","13","12","11","21","22","23","24","25","26","27","28"]
+    private let lowerTeeth = ["48","47","46","45","44","43","42","41","31","32","33","34","35","36","37","38"]
 
     var body: some View {
         VStack(spacing: 12) {
@@ -822,19 +844,19 @@ struct PeriodontalChartPage: View {
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     VStack(spacing: 10) {
-                        PerioRow(label: "FUR", teeth: teeth)
-                        PerioRow(label: "MOB", teeth: teeth)
-                        PerioRow(label: "BOP", teeth: teeth)
-                        PerioRow(label: "CAL", teeth: teeth)
-                        PerioRow(label: "PD", teeth: teeth)
+                        PerioRow(label: "FUR", metric: "fur", teeth: upperTeeth)
+                        PerioRow(label: "MOB", metric: "mob", teeth: upperTeeth)
+                        PerioRow(label: "BOP", metric: "bop", teeth: upperTeeth)
+                        PerioRow(label: "CAL", metric: "cal", teeth: upperTeeth)
+                        PerioRow(label: "PD", metric: "pd", teeth: upperTeeth)
 
                         Divider().opacity(0.25)
 
-                        PerioRow(label: "PD", teeth: teeth)
-                        PerioRow(label: "CAL", teeth: teeth)
-                        PerioRow(label: "BOP", teeth: teeth)
-                        PerioRow(label: "MOB", teeth: teeth)
-                        PerioRow(label: "FUR", teeth: teeth)
+                        PerioRow(label: "PD", metric: "pd", teeth: lowerTeeth)
+                        PerioRow(label: "CAL", metric: "cal", teeth: lowerTeeth)
+                        PerioRow(label: "BOP", metric: "bop", teeth: lowerTeeth)
+                        PerioRow(label: "MOB", metric: "mob", teeth: lowerTeeth)
+                        PerioRow(label: "FUR", metric: "fur", teeth: lowerTeeth)
                     }
                     .padding(.vertical, 8)
                 }
@@ -847,7 +869,10 @@ struct PeriodontalChartPage: View {
 
 struct PerioRow: View {
     let label: String
+    let metric: String
     let teeth: [String]
+
+    @EnvironmentObject private var form: CaseFormData
 
     var body: some View {
         HStack(spacing: 8) {
@@ -857,18 +882,44 @@ struct PerioRow: View {
                 .foregroundStyle(.secondary)
 
             HStack(spacing: 6) {
-                ForEach(teeth, id: \.self) { _ in
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color.gray.opacity(0.10))
+                ForEach(teeth, id: \.self) { tooth in
+                    TextField("", text: binding(for: tooth))
+                        .font(.caption2)
+                        .multilineTextAlignment(.center)
                         .frame(width: 42, height: 28)
-                        .overlay(
-                            Text("")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        )
+                        .background(Color.gray.opacity(0.10))
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
             }
         }
+    }
+
+    private func binding(for tooth: String) -> Binding<String> {
+        Binding<String>(
+            get: {
+                let m = form.perioChart[tooth] ?? PerioMetrics()
+                switch metric {
+                case "fur": return m.fur
+                case "mob": return m.mob
+                case "bop": return m.bop
+                case "cal": return m.cal
+                case "pd": return m.pd
+                default: return ""
+                }
+            },
+            set: { val in
+                var m = form.perioChart[tooth] ?? PerioMetrics()
+                switch metric {
+                case "fur": m.fur = val
+                case "mob": m.mob = val
+                case "bop": m.bop = val
+                case "cal": m.cal = val
+                case "pd": m.pd = val
+                default: break
+                }
+                form.perioChart[tooth] = m
+            }
+        )
     }
 }
 
